@@ -35,7 +35,7 @@ export const PosHeader = forwardRef<HTMLInputElement, Props>(function PosHeader(
         <kbd>F2</kbd>
       </div>
       <button className="scan-button" onClick={onScan}>
-        <span>▥</span>Scan
+        <Icon name="barcode" size={18} />Scan
       </button>
       <div className="topbar-right" style={{ marginLeft: 'auto' }}>
         <NotificationCenter onNavigate={onNavigate} />

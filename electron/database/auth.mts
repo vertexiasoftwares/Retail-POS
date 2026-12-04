@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import type { DatabaseSync } from 'node:sqlite'
 import type { AuthSession, AuthStatus, BusinessSetupInput, BusinessUpdateInput, Permission, StaffCreateInput, StaffUpdateInput, StaffUser } from '../../src/types/auth.js'
 import { isUserRole, rolePermissions } from '../../src/shared/auth-policy.js'
-import { getRequestContext } from './context.mjs'
+import { getRequestContext, requestActorStorage } from './context.mjs'
 import { enqueueOutboxEvent } from '../sync/outbox.mjs'
 
 type Row = Record<string, string | number | null>
@@ -50,7 +50,7 @@ function username(value: unknown) {
   return result
 }
 function password(value: unknown, newPassword = false): string {
-  if (typeof value !== 'string' || value.length > 128 || value.length < (newPassword ? 8 : 1)) throw new Error(newPassword ? 'Use a password of 8–128 characters.' : 'Invalid username or password.')
+  if (typeof value !== 'string' || value.length > 128 || value.length < (newPassword ? 4 : 1)) throw new Error(newPassword ? 'Use a password of 4–128 characters.' : 'Invalid username or password.')
   return value
 }
 async function derive(value: string, salt: string): Promise<Buffer> {
@@ -81,7 +81,9 @@ export class AuthRepository {
     this.desktopSession = value
   }
 
-  constructor(private readonly db: DatabaseSync, private readonly now: () => Date = () => new Date(), private readonly authorizeWrite: (channel: string) => void = () => {}) {}
+  constructor(private readonly db: DatabaseSync, private readonly now: () => Date = () => new Date(), private readonly authorizeWrite: (channel: string) => void = () => {}) {
+    try { this.db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT') } catch {}
+  }
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex')
@@ -92,7 +94,9 @@ export class AuthRepository {
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(work)
+    const ctx = getRequestContext()
+    const runWork = ctx ? () => requestActorStorage.run(ctx, work) : work
+    const result = this.queue.then(runWork)
     this.queue = result.catch(() => undefined)
     return result
   }
@@ -508,9 +512,10 @@ export class AuthRepository {
     return this.authenticateToken(token, false)!
   }
 
-  listUsers(): StaffUser[] {
-    const session = this.require('users.manage')
-    return (this.db.prepare('SELECT u.id,u.name,u.role,u.is_active,u.allowed_tabs,c.username,c.must_change_password FROM users u LEFT JOIN user_credentials c ON c.user_id=u.id WHERE u.business_id=? ORDER BY u.name').all(session.businessId) as Row[]).map(row => {
+  listUsers(token?: string): StaffUser[] {
+    const effectiveToken = token || getRequestContext()?.sessionToken
+    const session = this.require('users.manage', undefined, false, true, effectiveToken)
+    return (this.db.prepare('SELECT u.id,u.name,u.role,u.is_active,u.allowed_tabs,c.username,c.must_change_password FROM users u LEFT JOIN user_credentials c ON c.user_id=u.id WHERE u.business_id=? AND u.deleted_at IS NULL ORDER BY u.name').all(session.businessId) as Row[]).map(row => {
       let allowedTabs: string[] | undefined = undefined
       if (row.allowed_tabs && typeof row.allowed_tabs === 'string') {
         try {
@@ -544,12 +549,12 @@ export class AuthRepository {
     const current = effectiveToken ? this.sessions.get(this.hashToken(effectiveToken)) : this.desktopSession
     if (current !== original) throw new Error('Session changed. Try this action again.')
   }
-  createUser(input: StaffCreateInput): Promise<StaffUser[]> {
+  createUser(input: StaffCreateInput, token?: string): Promise<StaffUser[]> {
     return this.serial(async () => {
       this.authorizeWrite('auth:create-user')
-      const effectiveToken = getRequestContext()?.sessionToken
+      const effectiveToken = token || getRequestContext()?.sessionToken
       const session = this.require('users.manage', undefined, false, true, effectiveToken)
-      const original = effectiveToken ? this.sessions.get(this.hashToken(effectiveToken))! : this.desktopSession!
+      const original = effectiveToken ? (this.sessions.get(this.hashToken(effectiveToken)) ?? this.loadSessionRecord(this.hashToken(effectiveToken)))! : this.desktopSession!
       const name = text(input?.name, 'staff name')
       const login = username(input?.username)
       if (!isUserRole(input?.role)) throw new Error('Invalid role.')
@@ -563,7 +568,7 @@ export class AuthRepository {
         this.validateBranches(branches, session.businessId)
         const id = `user-${randomUUID()}`, time = this.now().toISOString()
         this.db.prepare('INSERT INTO users(id,business_id,name,role,is_active,created_at,allowed_tabs) VALUES (?,?,?,?,?,?,?)').run(id, session.businessId, name, input.role, 1, time, allowedTabsJson)
-        this.db.prepare('INSERT INTO user_credentials(user_id,username,password_hash,must_change_password,updated_at) VALUES (?,?,?,1,?)').run(id, login, hash, time)
+        this.db.prepare('INSERT INTO user_credentials(user_id,username,password_hash,must_change_password,updated_at) VALUES (?,?,?,0,?)').run(id, login, hash, time)
         for (const branch of branches) this.db.prepare('INSERT INTO user_branches VALUES (?,?)').run(id, branch)
         this.audit(session.userId, session.branchId, 'Staff login created', id)
         enqueueOutboxEvent(this.db, {
@@ -574,12 +579,12 @@ export class AuthRepository {
           occurredAt: time,
           payload: { id, businessId: session.businessId, branchId: branches[0], name, username: login, role: input.role, isActive: true, allowedTabs: input.allowedTabs ?? null, syncVersion: 1, createdAt: time },
         })
-        return this.listUsers()
+        return this.listUsers(effectiveToken)
       })
     })
   }
-  updateUser(input: StaffUpdateInput): StaffUser[] {
-    const effectiveToken = getRequestContext()?.sessionToken
+  updateUser(input: StaffUpdateInput, token?: string): StaffUser[] {
+    const effectiveToken = token || getRequestContext()?.sessionToken
     const session = this.require('users.manage', undefined, false, true, effectiveToken)
     if (!input || !isUserRole(input.role) || typeof input.isActive !== 'boolean') throw new Error('Invalid staff update.')
     if (input.userId === session.userId) throw new Error('Ask another owner to change your own role or access.')
@@ -610,13 +615,53 @@ export class AuthRepository {
         occurredAt: time,
         payload: { id: input.userId, businessId: session.businessId, branchId: branches[0], name: String(user.name), username: user.username ? String(user.username) : null, role: input.role, isActive: input.isActive, allowedTabs: input.allowedTabs ?? null, syncVersion: userSyncVer },
       })
-      return this.listUsers()
+      return this.listUsers(effectiveToken)
     })
   }
-  resetPassword(userId: string, newPassword: string): Promise<void> {
+  deleteUser(userId: string, token?: string): StaffUser[] {
+    const effectiveToken = token || getRequestContext()?.sessionToken
+    const session = this.require('users.manage', undefined, false, true, effectiveToken)
+    const targetId = text(userId, 'user identifier', 100)
+    if (targetId === session.userId) throw new Error('You cannot delete your own active account.')
+    const user = this.db.prepare('SELECT u.*,c.user_id AS login_id FROM users u LEFT JOIN user_credentials c ON c.user_id=u.id WHERE u.id=? AND u.business_id=? AND u.deleted_at IS NULL').get(targetId, session.businessId) as Row | undefined
+    if (!user) throw new Error('Staff member not found.')
+    return this.transaction(() => {
+      if (user.role === 'Owner') {
+        const others = this.db.prepare("SELECT 1 FROM users u JOIN user_credentials c ON c.user_id=u.id JOIN user_branches ub ON ub.user_id=u.id JOIN branches b ON b.id=ub.branch_id WHERE u.business_id=? AND u.id<>? AND u.role='Owner' AND u.is_active=1 AND u.deleted_at IS NULL AND b.is_active=1 LIMIT 1").get(session.businessId, targetId)
+        if (!others) throw new Error('The last active owner cannot be deleted.')
+      }
+      const time = this.now().toISOString()
+      // Auto-deactivate & revoke all active sessions and login/branch access immediately
+      this.revokeUserSessionsInDb(targetId)
+      this.db.prepare('DELETE FROM user_branches WHERE user_id=?').run(targetId)
+      this.db.prepare('DELETE FROM user_credentials WHERE user_id=?').run(targetId)
+      this.db.prepare('UPDATE users SET is_active=0,allowed_tabs=? WHERE id=? AND business_id=?').run('[]', targetId, session.businessId)
+      this.audit(session.userId, session.branchId, 'Staff account deleted', targetId)
+      // Remove user row when no historical accounting/sales rows reference it; otherwise soft-delete to preserve ledger integrity
+      this.db.exec('SAVEPOINT sp_delete_user')
+      try {
+        this.db.prepare('DELETE FROM users WHERE id=? AND business_id=?').run(targetId, session.businessId)
+        this.db.exec('RELEASE SAVEPOINT sp_delete_user')
+      } catch {
+        this.db.exec('ROLLBACK TO SAVEPOINT sp_delete_user')
+        this.db.exec('RELEASE SAVEPOINT sp_delete_user')
+        this.db.prepare('UPDATE users SET is_active=0,allowed_tabs=?,deleted_at=? WHERE id=? AND business_id=?').run('[]', time, targetId, session.businessId)
+      }
+      enqueueOutboxEvent(this.db, {
+        entityType: 'user',
+        entityId: targetId,
+        operation: 'delete',
+        counterId: 'counter-1',
+        occurredAt: time,
+        payload: { id: targetId, businessId: session.businessId, deletedAt: time },
+      })
+      return this.listUsers(effectiveToken)
+    })
+  }
+  resetPassword(userId: string, newPassword: string, token?: string): Promise<void> {
     return this.serial(async () => {
       this.authorizeWrite('auth:reset-password')
-      const effectiveToken = getRequestContext()?.sessionToken
+      const effectiveToken = token || getRequestContext()?.sessionToken
       const session = this.require('users.manage', undefined, false, true, effectiveToken)
       const original = effectiveToken ? (this.sessions.get(this.hashToken(effectiveToken)) ?? this.loadSessionRecord(this.hashToken(effectiveToken)))! : this.desktopSession!
       if (userId === session.userId) throw new Error('Use Change Password for your own account.')

@@ -7,7 +7,6 @@ import {
   formatLicenseExpiry,
   getSupportTelHref,
   SUPPORT_CONFIG,
-  VERTEXIA_BRAND_LOGO,
 } from '../config/supportConfig'
 import { useHelpTranslation } from '../i18n/helpDictionary'
 import { useSystemLogo } from '../settings/posSettings'
@@ -390,9 +389,9 @@ export function Sidebar({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <img
-                src={VERTEXIA_BRAND_LOGO}
+                src="./help-brand-logo-transparent.png"
                 alt={SUPPORT_CONFIG.companyName}
-                style={{ width: 40, height: 40, objectFit: 'contain', flexShrink: 0 }}
+                style={{ width: 48, height: 38, objectFit: 'contain', flexShrink: 0 }}
               />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

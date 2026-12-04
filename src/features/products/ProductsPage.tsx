@@ -286,7 +286,7 @@ function CatalogTable({
                         }}
                         className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
                       >
-                        <Icon name="report" size={14} /> Print Barcode
+                        <Icon name="barcode" size={14} /> Print Barcode
                       </button>
                       <button
                         type="button"
@@ -315,7 +315,7 @@ function CatalogTable({
                         }}
                         className="w-full px-3 py-2 text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-medium border-t border-slate-100"
                       >
-                        <Icon name="close" size={14} className="text-rose-500" /> Delete Product
+                        <Icon name="trash" size={14} className="text-rose-500" /> Delete Product
                       </button>
                     </div>
                   )}
@@ -1048,7 +1048,7 @@ function ProductsScreen({ controller }: { controller: ProductsController }) {
                 disabled={controller.busy}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <Icon name="receipt" size={15} /> Import Products
+                <Icon name="upload" size={15} className="text-[#5E0CF3]" /> Import Products
               </button>
               <button
                 type="button"
@@ -1100,7 +1100,7 @@ function ProductsScreen({ controller }: { controller: ProductsController }) {
                 onClick={print}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <Icon name="receipt" size={15} /> Print Barcode
+                <Icon name="barcode" size={15} className="text-[#5E0CF3]" /> Print Barcode
               </button>
               <button className="primary" onClick={openAdd} style={{ color: '#ffffff' }}>
                 <Icon name="plus" size={17} />

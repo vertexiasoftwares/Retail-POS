@@ -451,6 +451,7 @@ export type VertexiaDesktopApi = {
     listUsers(): Promise<import('./auth.js').StaffUser[]>
     createUser(input: import('./auth.js').StaffCreateInput): Promise<import('./auth.js').StaffUser[]>
     updateUser(input: import('./auth.js').StaffUpdateInput): Promise<import('./auth.js').StaffUser[]>
+    deleteUser(userId: string): Promise<import('./auth.js').StaffUser[]>
     resetPassword(userId: string, password: string): Promise<void>
     changePassword(currentPassword: string, newPassword: string): Promise<import('./auth.js').AuthSession>
     verifyPassword(password: string): Promise<{ ok: boolean }>

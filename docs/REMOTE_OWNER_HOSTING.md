@@ -16,6 +16,17 @@ Output directory: `remote-dist/` (`index.html`, `manifest.webmanifest`, `sw.js`,
 
 ## 2. Hosting Options (Free & Commercial-Friendly)
 Deploy `remote-dist/` on any static HTTPS CDN:
+- **Firebase Hosting (Separate Retail POS Project — Spark Free Tier):**
+  - Uses [firebase.json](../firebase.json) (`"public": "remote-dist"`, SPA rewrite `** -> /index.html`, and `no-cache` on `/sw.js` and `/manifest.webmanifest`).
+  - Uses a dedicated Firebase project configured in [.firebaserc](../.firebaserc) (completely separate from `medkit-pos.web.app`).
+  - Build & deploy:
+    ```powershell
+    $env:VITE_CLOUD_API_URL = "https://your-cloud-api.onrender.com"
+    npm run build:remote
+    npx firebase-tools login
+    npx firebase-tools use <your-retail-firebase-project-id>
+    npx firebase-tools deploy --only hosting
+    ```
 - **Cloudflare Pages / Netlify / Vercel / Render Static Sites:**
   - Build command: `npm run build:remote`
   - Output directory: `remote-dist`

@@ -28,6 +28,7 @@ const moduleDirectory = dirname(fileURLToPath(import.meta.url))
 const developmentUrl = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
 const smokeTarget = !app.isPackaged ? process.env.VERTEXIA_SMOKE_TEST : undefined
 if (smokeTarget && process.env.VERTEXIA_SMOKE_USER_DATA) app.setPath('userData', process.env.VERTEXIA_SMOKE_USER_DATA)
+else if (!smokeTarget && !developmentUrl) app.setPath('userData', join(app.getPath('appData'), 'vertexia-retail-pos'))
 if (developmentUrl) app.setName('Vertexia Retail POS Development')
 app.setAppUserModelId('com.vertexia.retailpos')
 
@@ -81,6 +82,38 @@ let cloudLicense: CloudLicenseClient | null = null
 let smokeAuthority: LicenseAuthority | null = null
 let smokeLicense: ReturnType<LicenseAuthority['issue']> | null = null
 let smokeLicenseServer: ReturnType<typeof createLicenseServer> | null = null
+
+function isPortInUseError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'EADDRINUSE')
+}
+
+async function isExistingVertexiaInstance(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(2000),
+    })
+    if (!response.ok) return false
+    const payload = (await response.json()) as {
+      service?: unknown
+      status?: unknown
+      database?: { connected?: unknown; businessId?: unknown }
+      server?: { port?: unknown }
+    } | null
+    if (!payload || typeof payload !== 'object' || payload.status !== 'ok') return false
+    if (payload.service === 'vertexia-retail-pos') return true
+    return Boolean(
+      payload.database &&
+      typeof payload.database.connected === 'boolean' &&
+      typeof payload.database.businessId === 'string' &&
+      payload.server &&
+      Number(payload.server.port) === port
+    )
+  } catch {
+    return false
+  }
+}
 
 function createAuth() { return new AuthRepository(database!.connection, undefined, channel => licensing!.authorize(channel)) }
 
@@ -286,6 +319,7 @@ function registerIpc() {
   handle('auth:list-users', () => auth!.listUsers())
   handle('auth:create-user', (_event, input) => auth!.createUser(input as StaffCreateInput))
   handle('auth:update-user', (_event, input) => auth!.updateUser(input as StaffUpdateInput))
+  handle('auth:delete-user', (_event, userId) => auth!.deleteUser(requiredId(userId)))
   handle('auth:reset-password', (_event, userId, password) => auth!.resetPassword(requiredId(userId), password as string))
   handle('auth:change-password', (_event, current, next) => auth!.changePassword(current as string, next as string))
   handle('auth:verify-password', (_event, secret) => auth!.verifyCurrentPassword(secret as string))
@@ -737,38 +771,84 @@ app.whenReady().then(async () => {
       },
     })
     let serverBound = false
-    try {
-      const serverModulePath = join(moduleDirectory, '../../server-dist/server/server.mjs')
-      const { createServer } = (await import(pathToFileURL(serverModulePath).href)) as {
-        createServer: (opts: Record<string, unknown>) => Promise<NonNullable<typeof lanServer>>
+    while (!serverBound) {
+      let startupError: unknown = null
+      try {
+        const serverModulePath = join(moduleDirectory, '../../server-dist/server/server.mjs')
+        const { createServer } = (await import(pathToFileURL(serverModulePath).href)) as {
+          createServer: (opts: Record<string, unknown>) => Promise<NonNullable<typeof lanServer>>
+        }
+        lanServer = await createServer({
+          port: LAN_PORT,
+          host: LAN_HOST,
+          databasePath,
+          staticPath: join(moduleDirectory, '../../dist'),
+          database,
+          auth,
+          backupService: backups,
+          licenseClient: licensing,
+          cloudLicenseClient: cloudLicense,
+          syncController: syncEngine,
+          logger: false,
+        })
+        await lanServer.start()
+        syncEngine.start()
+        serverBound = true
+        console.log(`[Vertexia Web Server] Online at ${activeLanOrigin} (0.0.0.0:${LAN_PORT})`)
+      } catch (error) {
+        startupError = error
+        lanServer = null
+        console.warn(`[Vertexia Web Server] Could not bind LAN server on port ${LAN_PORT}:`, error)
       }
-      lanServer = await createServer({
-        port: LAN_PORT,
-        host: LAN_HOST,
-        databasePath,
-        staticPath: join(moduleDirectory, '../../dist'),
-        database,
-        auth,
-        backupService: backups,
-        licenseClient: licensing,
-        cloudLicenseClient: cloudLicense,
-        syncController: syncEngine,
-        logger: false,
-      })
-      await lanServer.start()
-      syncEngine.start()
-      serverBound = true
-      console.log(`[Vertexia Web Server] Online at ${activeLanOrigin} (0.0.0.0:${LAN_PORT})`)
-    } catch (error) {
-      console.warn(`[Vertexia Web Server] Could not bind LAN server on port ${LAN_PORT}:`, error)
-    }
 
-    if (!serverBound) {
-      // Port 8080 is already active (e.g. another instance/server): open browser cleanly and exit.
-      await shell.openExternal(activeLanOrigin)
-      allowTrayQuit = true
-      setTimeout(() => app.quit(), 400)
-      return
+      if (serverBound) break
+
+      if (isPortInUseError(startupError)) {
+        const existingVertexia = await isExistingVertexiaInstance(LAN_PORT)
+        if (existingVertexia) {
+          console.log(`[Vertexia Web Server] Verified existing Vertexia instance on port ${LAN_PORT}; opening ${activeLanOrigin}.`)
+          await shell.openExternal(activeLanOrigin)
+          allowTrayQuit = true
+          setTimeout(() => app.quit(), 400)
+          return
+        }
+
+        const result = await dialog.showMessageBox({
+          type: 'error',
+          title: `Port ${LAN_PORT} Already in Use`,
+          message: `Vertexia Retail POS cannot start because port ${LAN_PORT} is already occupied by another application.`,
+          detail:
+            `The service running on port ${LAN_PORT} did not verify as Vertexia Retail POS (/api/health check failed).\n\n` +
+            `Please close the other application using port ${LAN_PORT} and click Retry, or click Quit to exit.`,
+          buttons: ['Retry', 'Quit'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        })
+        if (result.response === 1) {
+          allowTrayQuit = true
+          app.quit()
+          return
+        }
+        continue
+      }
+
+      const errorMessage = startupError instanceof Error ? startupError.message : String(startupError)
+      const result = await dialog.showMessageBox({
+        type: 'error',
+        title: 'Vertexia Retail POS Server Error',
+        message: `Vertexia Retail POS could not start its local server on port ${LAN_PORT}.`,
+        detail: `${errorMessage}\n\nClick Retry to try again, or Quit to exit.`,
+        buttons: ['Retry', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      })
+      if (result.response === 1) {
+        allowTrayQuit = true
+        app.quit()
+        return
+      }
     }
 
     const iconFile = join(moduleDirectory, '../../public/retail-pos-icon.png')
@@ -782,6 +862,14 @@ app.whenReady().then(async () => {
         { label: `Copy LAN URL (${activeLanOrigin})`, click: () => clipboard.writeText(activeLanOrigin) },
         { type: 'separator' },
         {
+          label: 'Restart Server',
+          click: () => {
+            app.relaunch({ args: ['--background'] })
+            allowTrayQuit = true
+            app.exit(0)
+          },
+        },
+        {
           label: 'Stop Server & Quit',
           click: () => {
             allowTrayQuit = true
@@ -794,7 +882,9 @@ app.whenReady().then(async () => {
       void shell.openExternal(activeLanOrigin)
     })
 
-    await shell.openExternal(activeLanOrigin)
+    if (!process.argv.includes('--background')) {
+      await shell.openExternal(activeLanOrigin)
+    }
   } else {
     await createWindow()
   }

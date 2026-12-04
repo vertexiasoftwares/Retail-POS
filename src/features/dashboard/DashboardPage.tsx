@@ -35,16 +35,103 @@ function StatCards({ data,onNavigate }: { data:DashboardSnapshot; onNavigate:(pa
   </div>
 }
 
+function buildSmoothDashboardLine(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return ''
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i]
+    const p1 = pts[i + 1]
+    const cx = ((p0.x + p1.x) / 2).toFixed(2)
+    d += ` C ${cx} ${p0.y.toFixed(2)}, ${cx} ${p1.y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`
+  }
+  return d
+}
+
 function SalesChart({ data,period,onPeriod }: { data:DashboardSnapshot; period:DashboardChartPeriod; onPeriod:(period:DashboardChartPeriod)=>void }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const maximum = Math.max(...data.chart.map(point => point.valuePaisa),1)
   const ceiling = Math.max(100_000,Math.ceil(maximum / 500_000) * 500_000)
-  const x = (index: number) => 38 + index * (497 / Math.max(data.chart.length - 1,1))
-  const y = (value: number) => 12 + (1 - value / ceiling) * 180
-  const line = data.chart.map((point,index) => `${index ? 'L' : 'M'}${x(index).toFixed(2)} ${y(point.valuePaisa).toFixed(2)}`).join(' ')
+  const x = (index: number) => data.chart.length === 1 ? 286 : 44 + index * (486 / Math.max(data.chart.length - 1,1))
+  const y = (value: number) => 14 + (1 - value / ceiling) * 176
+  const coords = data.chart.map((point, index) => ({ x: x(index), y: y(point.valuePaisa), label: point.label, valuePaisa: point.valuePaisa }))
+  const line = buildSmoothDashboardLine(coords)
   const total = data.chart.reduce((sum,point) => sum + point.valuePaisa,0)
   const visibleLabel = (index: number) => data.chart.length <= 7 || index === 0 || index === data.chart.length - 1 || index % 5 === 0
   const tabs: [string,DashboardChartPeriod][] = [['Today','today'],['7 Days','7_days'],['30 Days','30_days']]
-  return <section className="card sales-overview"><div className="card-heading"><h2><Icon name="chart" className="text-blue" size={23} />Sales Overview</h2><div className="period-tabs">{tabs.map(([label,value]) => <button key={value} className={period === value ? 'selected' : ''} onClick={() => onPeriod(value)}>{label}</button>)}</div></div><div className="chart-total">{money(total)}</div><div className="stat-foot"><span>Completed sales for selected chart period</span></div><div className="sales-chart"><svg viewBox="0 0 550 226" role="img" aria-label={`Sales overview with ${data.chart.length} data points`}><defs><linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#5E0CF3" stopOpacity=".2" /><stop offset="1" stopColor="#5E0CF3" stopOpacity=".02" /></linearGradient></defs>{[0,1,2,3,4,5].map(index => { const value = ceiling * (5-index) / 5; const rowY = 12 + index * 36; return <g key={index}><text x="28" y={rowY+4} textAnchor="end">{value === 0 ? '0' : `${Math.round(value/100000)}K`}</text><line x1="38" x2="535" y1={rowY} y2={rowY} /></g> })}{data.chart.map((point,index) => <g key={`${point.label}-${index}`}>{visibleLabel(index) && <><line x1={x(index)} x2={x(index)} y1="12" y2="192" /><text x={x(index)} y="217" textAnchor="middle">{point.label}</text></>}</g>)}<path d={`${line}V192H38Z`} fill="url(#chart-fill)" /><path d={line} fill="none" stroke="#5E0CF3" strokeWidth="2" />{data.chart.map((point,index) => <circle key={`${point.label}-point`} cx={x(index)} cy={y(point.valuePaisa)} r={data.chart.length > 10 ? 1.8 : 2.5} fill="#5E0CF3"><title>{point.label}: {money(point.valuePaisa)}</title></circle>)}</svg></div></section>
+  const activePoint = hoveredIdx !== null ? coords[hoveredIdx] ?? null : null
+
+  return (
+    <section className="card sales-overview" style={{ position: 'relative' }}>
+      <div className="card-heading">
+        <h2><Icon name="chart" className="text-blue" size={23} />Sales Overview</h2>
+        <div className="period-tabs">
+          {tabs.map(([label,value]) => <button key={value} className={period === value ? 'selected' : ''} onClick={() => onPeriod(value)}>{label}</button>)}
+        </div>
+      </div>
+      <div className="chart-total">{money(total)}</div>
+      <div className="stat-foot">
+        <span>{activePoint ? `${activePoint.label}: ${money(activePoint.valuePaisa)}` : 'Completed sales for selected chart period'}</span>
+      </div>
+      <div className="sales-chart">
+        <svg viewBox="0 0 550 226" role="img" aria-label={`Sales overview with ${data.chart.length} data points`} onMouseLeave={() => setHoveredIdx(null)}>
+          <defs>
+            <linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#5E0CF3" stopOpacity=".28" />
+              <stop offset="100%" stopColor="#5E0CF3" stopOpacity=".01" />
+            </linearGradient>
+          </defs>
+          {[0,1,2,3,4,5].map(index => {
+            const value = ceiling * (5-index) / 5
+            const rowY = 14 + index * 35.2
+            return (
+              <g key={index}>
+                <text x="34" y={rowY+4} textAnchor="end">{value === 0 ? '0' : `${Math.round(value/100000)}K`}</text>
+                <line x1="44" x2="532" y1={rowY} y2={rowY} strokeDasharray={index === 5 ? undefined : '4 4'} />
+              </g>
+            )
+          })}
+          {coords.map((point,index) => (
+            <g key={`${point.label}-${index}`}>
+              {visibleLabel(index) && (
+                <>
+                  <line x1={point.x} x2={point.x} y1="14" y2="190" strokeDasharray="3 3" />
+                  <text x={point.x} y="216" textAnchor="middle">{point.label}</text>
+                </>
+              )}
+            </g>
+          ))}
+          {coords.length === 1 ? (
+            <rect x={coords[0].x - 24} y={coords[0].y} width="48" height={Math.max(4, 190 - coords[0].y)} rx="6" fill="url(#chart-fill)" stroke="#5E0CF3" strokeWidth="2" />
+          ) : (
+            <>
+              <path d={`${line} V190 H44 Z`} fill="url(#chart-fill)" />
+              <path d={line} fill="none" stroke="#5E0CF3" strokeWidth="2.6" strokeLinecap="round" />
+            </>
+          )}
+          {activePoint && <line x1={activePoint.x} x2={activePoint.x} y1="14" y2="190" stroke="#7c3aed" strokeWidth="1.2" strokeDasharray="3 3" />}
+          {coords.map((point,index) => {
+            const isHovered = hoveredIdx === index
+            return (
+              <g key={`${point.label}-point`} onMouseEnter={() => setHoveredIdx(index)} style={{ cursor: 'pointer' }}>
+                <circle cx={point.x} cy={point.y} r="12" fill="transparent" />
+                <circle
+                  cx={point.x}
+                  cy={point.y}
+                  r={isHovered ? 5 : (coords.length > 10 ? 2.2 : 3.2)}
+                  fill={isHovered ? '#ffffff' : '#5E0CF3'}
+                  stroke="#5E0CF3"
+                  strokeWidth={isHovered ? 2.5 : 1.5}
+                >
+                  <title>{point.label}: {money(point.valuePaisa)}</title>
+                </circle>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+    </section>
+  )
 }
 
 const quickActions: [IconName,string,string,string,string][] = [

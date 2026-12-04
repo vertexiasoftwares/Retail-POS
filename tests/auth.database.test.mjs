@@ -54,9 +54,16 @@ test('setup preserves existing sales, inventory, outstanding balances and origin
   assert.deepEqual(db.connection.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('temporary password must change before any operational IPC, then cashier permissions apply', async t => {
+test('staff creation sets main password directly, reset password enforces change, and cashier permissions apply', async t => {
   const { db, auth } = await initialized(t)
-  await staff(auth)
+  const cashier = await staff(auth)
+  auth.logout()
+  const directSession = await auth.login('CASHIER.TEST', tempPassword)
+  assert.equal(directSession.mustChangePassword, false)
+  authorizeIpc(auth, db, 'pos:get-bootstrap', [branchId])
+  auth.logout()
+  await auth.login('owner.test', ownerPassword)
+  await auth.resetPassword(cashier.id, tempPassword)
   auth.logout()
   const session = await auth.login('CASHIER.TEST', tempPassword)
   assert.equal(session.mustChangePassword, true)
@@ -117,7 +124,7 @@ test('assigned branches are enforced for IDs, queries, held carts and unknown IP
 test('username uniqueness, roles, password bounds and branches are validated before staff creation', async t => {
   const { db, auth } = await initialized(t)
   const input = { name: 'Staff', username: 'staff.test', password: tempPassword, role: 'Cashier', branchIds: [branchId] }
-  for (const changes of [{ role: '__proto__' }, { password: 'short' }, { username: 'bad name' }, { branchIds: [] }, { branchIds: ['branch-invalid'] }, { branchIds: [branchId, branchId] }]) await assert.rejects(auth.createUser({ ...input, ...changes }))
+  for (const changes of [{ role: '__proto__' }, { password: '123' }, { username: 'bad name' }, { branchIds: [] }, { branchIds: ['branch-invalid'] }, { branchIds: [branchId, branchId] }]) await assert.rejects(auth.createUser({ ...input, ...changes }))
   await auth.createUser(input)
   await assert.rejects(auth.createUser({ ...input, username: 'STAFF.TEST' }), /already in use/)
   const hash1 = db.connection.prepare('SELECT password_hash FROM user_credentials WHERE username=?').get('staff.test').password_hash
@@ -222,4 +229,23 @@ test('credentials persist across SQLite restart, sessions do not, password chang
   assert.equal(auth.current(), null)
   await assert.rejects(auth.login('owner.test', ownerPassword), /Invalid/)
   assert.equal((await auth.login('owner.test', 'Changed owner passphrase 2026')).name, 'Test Owner')
+})
+
+test('deleting a staff user auto-deactivates, revokes credentials, and removes them from staff list', async t => {
+  const { auth } = await initialized(t)
+  const users = await auth.createUser({
+    name: 'Delete Target',
+    username: 'delete.target',
+    password: 'pass123',
+    role: 'Cashier',
+    branchIds: [branchId],
+  })
+  const target = users.find(u => u.username === 'delete.target')
+  assert.ok(target)
+  assert.throws(() => auth.deleteUser(users.find(u => u.username === 'owner.test').id), /own active account/)
+
+  const remaining = auth.deleteUser(target.id)
+  assert.equal(remaining.some(u => u.id === target.id), false)
+  auth.logout()
+  await assert.rejects(auth.login('delete.target', 'pass123'), /Invalid/)
 })

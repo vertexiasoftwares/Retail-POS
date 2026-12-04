@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../shared/ui/Icon'
 import { PosProductVisual } from '../../shared/ui/ProductVisual'
 import type { PosProduct } from '../../types/desktop-api'
 import { formatPosMoney } from './pos-format'
@@ -110,7 +111,7 @@ export function BarcodeScannerModal({
         <header
           style={{
             padding: '16px 20px',
-            background: 'linear-gradient(135deg, #1e3a8a, #2563eb)',
+            background: 'linear-gradient(135deg, #3b0a84, #5E0CF3)',
             color: '#fff',
             display: 'flex',
             justifyContent: 'space-between',
@@ -118,12 +119,12 @@ export function BarcodeScannerModal({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 24 }}>▥</span>
+            <Icon name="barcode" size={24} />
             <div>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#fff' }}>
                 Barcode Scanner Terminal
               </h2>
-              <small style={{ color: '#bfdbfe', fontSize: 12 }}>
+              <small style={{ color: '#e9d5ff', fontSize: 12 }}>
                 Scan using USB/Bluetooth barcode reader or manual entry
               </small>
             </div>
@@ -159,12 +160,14 @@ export function BarcodeScannerModal({
                 gap: 8,
                 alignItems: 'center',
                 background: '#f8fafc',
-                border: '2px solid #3b82f6',
+                border: '2px solid #5E0CF3',
                 borderRadius: 10,
                 padding: '6px 14px',
               }}
             >
-              <span style={{ fontSize: 20, color: '#2563eb' }}>▥</span>
+              <span style={{ color: '#5E0CF3', display: 'inline-flex', alignItems: 'center' }}>
+                <Icon name="barcode" size={20} />
+              </span>
               <input
                 ref={inputRef}
                 type="text"
@@ -191,7 +194,7 @@ export function BarcodeScannerModal({
                 type="button"
                 onClick={() => handleScan()}
                 style={{
-                  background: '#2563eb',
+                  background: '#5E0CF3',
                   color: '#fff',
                   border: 0,
                   borderRadius: 6,
@@ -313,7 +316,7 @@ export function BarcodeScannerModal({
                     }}
                   >
                     <span>{item.name}</span>
-                    <span style={{ fontWeight: 600, color: '#2563eb' }}>
+                    <span style={{ fontWeight: 600, color: '#5E0CF3' }}>
                       {formatPosMoney(item.sellingPricePaisa)}
                     </span>
                   </div>
@@ -338,7 +341,7 @@ export function BarcodeScannerModal({
             style={{
               padding: '8px 20px',
               borderRadius: 6,
-              background: '#2563eb',
+              background: '#5E0CF3',
               color: '#fff',
               border: 0,
               fontWeight: 600,

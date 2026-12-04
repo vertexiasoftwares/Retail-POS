@@ -65,6 +65,7 @@ export default function SettingsPage(props: PageProps) {
   // Password confirmation dialog for Save / Reset to Default
   const [authModalMode, setAuthModalMode] = useState<'save' | 'reset' | null>(null)
   const [confirmPass, setConfirmPass] = useState('')
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
 
@@ -72,6 +73,7 @@ export default function SettingsPage(props: PageProps) {
     if (!authBusy) {
       setAuthModalMode(null)
       setConfirmPass('')
+      setShowConfirmPass(false)
       setAuthError('')
     }
   }, Boolean(authModalMode))
@@ -721,6 +723,20 @@ export default function SettingsPage(props: PageProps) {
               </p>
               <div style={cardStyle}>
                 <label style={labelStyle}>
+                  Thermal Paper Width
+                  <select
+                    style={{ ...inputStyle, maxWidth: 280 }}
+                    value={draft.receiptPaperWidth}
+                    onChange={e => updateDraft('receiptPaperWidth', e.target.value === '58mm' ? '58mm' : '80mm')}
+                  >
+                    <option value="80mm">80mm (Standard Thermal)</option>
+                    <option value="58mm">58mm (Compact Thermal)</option>
+                  </select>
+                  <span style={{ fontSize: 13.5, fontWeight: 400, color: '#475569' }}>
+                    Choose 80mm for standard desk thermal printers or 58mm for compact/portable printers.
+                  </span>
+                </label>
+                <label style={labelStyle}>
                   Receipt Header Tagline
                   <textarea
                     rows={2}
@@ -784,8 +800,9 @@ export default function SettingsPage(props: PageProps) {
               </div>
 
               <div style={{ ...cardStyle, background: '#f8fafc' }}>
+                <style>{`@media print { @page { size: ${draft.receiptPaperWidth} auto; margin: 0; } }`}</style>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <span style={{ fontSize: 14, color: '#334155', fontWeight: 700 }}>Live Receipt Preview</span>
+                  <span style={{ fontSize: 14, color: '#334155', fontWeight: 700 }}>Live Receipt Preview ({draft.receiptPaperWidth})</span>
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -795,16 +812,18 @@ export default function SettingsPage(props: PageProps) {
                   </button>
                 </div>
                 <div
+                  className="receipt-print-preview"
+                  data-paper-width={draft.receiptPaperWidth}
                   style={{
                     background: '#ffffff',
                     border: '1px dashed #cbd5e1',
                     borderRadius: 8,
                     padding: 18,
                     fontFamily: 'monospace',
-                    fontSize: 14,
+                    fontSize: draft.receiptPaperWidth === '58mm' ? 12 : 14,
                     color: '#0f172a',
                     lineHeight: 1.65,
-                    maxWidth: 360,
+                    maxWidth: draft.receiptPaperWidth === '58mm' ? 245 : 360,
                     width: '100%',
                     boxSizing: 'border-box',
                     margin: '0 auto',
@@ -1363,6 +1382,7 @@ export default function SettingsPage(props: PageProps) {
                 onClick={() => {
                   setAuthModalMode(null)
                   setConfirmPass('')
+                  setShowConfirmPass(false)
                   setAuthError('')
                 }}
                 style={{ background: 'transparent', border: 0, color: '#cbd5e1', cursor: 'pointer', padding: 4 }}
@@ -1386,16 +1406,39 @@ export default function SettingsPage(props: PageProps) {
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14, fontWeight: 600, color: '#1e293b' }}>
                 Login Password
-                <input
-                  autoFocus
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={confirmPass}
-                  onChange={e => setConfirmPass(e.target.value)}
-                  placeholder="Enter your login password"
-                  style={inputStyle}
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    autoFocus
+                    type={showConfirmPass ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={confirmPass}
+                    onChange={e => setConfirmPass(e.target.value)}
+                    placeholder="Enter your login password"
+                    style={{ ...inputStyle, width: '100%', paddingRight: 42 }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showConfirmPass ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowConfirmPass(prev => !prev)}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'transparent',
+                      border: 0,
+                      padding: 4,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Icon name={showConfirmPass ? 'eyeOff' : 'eye'} size={18} />
+                  </button>
+                </div>
               </label>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
@@ -1405,6 +1448,7 @@ export default function SettingsPage(props: PageProps) {
                   onClick={() => {
                     setAuthModalMode(null)
                     setConfirmPass('')
+                    setShowConfirmPass(false)
                     setAuthError('')
                   }}
                   style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}

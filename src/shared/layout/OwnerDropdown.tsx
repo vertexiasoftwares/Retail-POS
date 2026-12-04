@@ -202,7 +202,7 @@ export function OwnerDropdown({ onNavigate }: { onNavigate?: (page: string) => v
               onMouseEnter={e => (e.currentTarget.style.background = '#fee2e2')}
               onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
             >
-              <span style={{ fontSize: '16px' }}>⎋</span>
+              <Icon name="logout" size={17} />
               <span>Sign Out</span>
             </button>
           </div>

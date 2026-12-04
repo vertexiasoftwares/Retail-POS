@@ -108,6 +108,17 @@ export type CloudLicenseClientOptions = {
   transport?: typeof fetch
 }
 
+const AUTO_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000 // 6 hours
+const AUTO_REFRESH_RETRY_BACKOFF_MS = 15 * 60 * 1000 // 15 minutes
+
+function toIsoOrNull(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null
+  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 export class CloudLicenseClient {
   private identity: { publicKey: string; privateKey: string; machineId: string }
   public readonly deviceId: string
@@ -119,6 +130,8 @@ export class CloudLicenseClient {
   private registrationPath: string
   private cache: any = null
   private registration: CloudRegistration | null = null
+  private refreshing = false
+  private lastAutoAttemptAt = 0
   public contact = {
     companyName: 'Vertexia',
     phone: '03172981931',
@@ -217,6 +230,10 @@ export class CloudLicenseClient {
 
     try {
       const license = decodeSignedReceipt(this.cache.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+      if (!license || typeof license !== 'object') {
+        throw new Error('Invalid license payload')
+      }
+
       const permanent = license.permanent === true && license.expiresAt === null
       const now = Date.now()
 
@@ -241,7 +258,7 @@ export class CloudLicenseClient {
         }
       }
 
-      if (!permanent && license.expiresAt && now >= license.expiresAt) {
+      if (!permanent && typeof license.expiresAt === 'number' && Number.isFinite(license.expiresAt) && now >= license.expiresAt) {
         return {
           ...base,
           status: 'EXPIRED',
@@ -250,7 +267,7 @@ export class CloudLicenseClient {
         }
       }
 
-      if (license.offlineUntil && now >= license.offlineUntil) {
+      if (!permanent && typeof license.offlineUntil === 'number' && Number.isFinite(license.offlineUntil) && license.offlineUntil > 0 && now >= license.offlineUntil) {
         return {
           ...base,
           status: 'ACTIVATION_REQUIRED',
@@ -266,9 +283,9 @@ export class CloudLicenseClient {
         businessId: license.businessId,
         license_id: license.licenseId,
         license_type: permanent ? 'PERMANENT' : 'DATED',
-        expires_at: permanent ? null : new Date(license.expiresAt).toISOString(),
-        offline_until: new Date(license.offlineUntil).toISOString(),
-        last_verified_at: new Date(license.issuedAt).toISOString(),
+        expires_at: permanent ? null : toIsoOrNull(license.expiresAt),
+        offline_until: permanent ? null : toIsoOrNull(license.offlineUntil),
+        last_verified_at: toIsoOrNull(license.issuedAt),
         message: 'License verified and active.',
       }
     } catch {
@@ -329,7 +346,13 @@ export class CloudLicenseClient {
     }
 
     // Verify receipt immediately (must be cryptographically signed for retail-pos)
-    decodeSignedReceipt(data.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+    const decoded = decodeSignedReceipt(data.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+    if (decoded.deviceId !== this.deviceId) {
+      throw new Error('License receipt does not match this computer.')
+    }
+    if (targetBusinessId && decoded.businessId !== targetBusinessId) {
+      throw new Error('License receipt does not match this business registration.')
+    }
 
     this.cache = { receipt: data.receipt, lastSeen: Date.now() }
     fs.writeFileSync(this.cachePath, JSON.stringify(this.cache, null, 2), 'utf8')
@@ -349,11 +372,41 @@ export class CloudLicenseClient {
     })
 
     if (data.receipt) {
-      decodeSignedReceipt(data.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+      const decoded = decodeSignedReceipt(data.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+      if (decoded.deviceId !== this.deviceId) {
+        throw new Error('Refreshed license receipt does not match this computer.')
+      }
+      if (decoded.businessId !== reg.businessId) {
+        throw new Error('Refreshed license receipt does not match this business registration.')
+      }
       this.cache = { receipt: data.receipt, lastSeen: Date.now() }
       fs.writeFileSync(this.cachePath, JSON.stringify(this.cache, null, 2), 'utf8')
     }
 
     return this.inspect()
+  }
+
+  public async automaticRefresh(now = Date.now()): Promise<CloudLicenseStatus | null> {
+    if (this.refreshing || !this.cache?.receipt || !this.registration?.businessId) {
+      return null
+    }
+    if (this.lastAutoAttemptAt > 0 && now - this.lastAutoAttemptAt < AUTO_REFRESH_RETRY_BACKOFF_MS) {
+      return null
+    }
+    const lastSeen = typeof this.cache.lastSeen === 'number' && Number.isFinite(this.cache.lastSeen) ? this.cache.lastSeen : 0
+    if (lastSeen > 0 && now - lastSeen < AUTO_REFRESH_INTERVAL_MS) {
+      return null
+    }
+
+    this.refreshing = true
+    this.lastAutoAttemptAt = now
+    try {
+      return await this.refresh()
+    } catch {
+      // Network or transient server errors must never crash or invalidate a valid cached receipt.
+      return null
+    } finally {
+      this.refreshing = false
+    }
   }
 }

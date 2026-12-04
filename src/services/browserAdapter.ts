@@ -164,6 +164,7 @@ export function createBrowserAdapter(): VertexiaDesktopApi {
       listUsers: async () => apiClient.get('/auth/users'),
       createUser: async (input: any) => apiClient.post('/auth/users', input),
       updateUser: async (input: any) => apiClient.put('/auth/users', input),
+      deleteUser: async (userId: string) => apiClient.delete(`/auth/users/${encodeURIComponent(userId)}`),
       resetPassword: async (userId: string, password: string) => {
         await apiClient.post('/auth/users/reset-password', { userId, password });
       },

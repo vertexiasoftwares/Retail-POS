@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type IconName = 'home' | 'store' | 'sale' | 'history' | 'returnOrder' | 'box' | 'inventory' | 'cart' | 'users' | 'supplier' | 'cash' | 'expense' | 'report' | 'settings' | 'user' | 'menu' | 'search' | 'bell' | 'chevron' | 'calendar' | 'clock' | 'chart' | 'bolt' | 'wallet' | 'plus' | 'arrow' | 'warning' | 'crown' | 'receipt' | 'check' | 'money' | 'lock' | 'unlock' | 'logout' | 'key' | 'shieldCheck' | 'eye' | 'eyeOff' | 'copy' | 'phone' | 'mail' | 'download' | 'upload' | 'refresh' | 'mapPin' | 'minus' | 'square' | 'close' | 'maximize' | 'minimize' | 'info'
+export type IconName = 'home' | 'store' | 'sale' | 'history' | 'returnOrder' | 'box' | 'inventory' | 'cart' | 'users' | 'supplier' | 'cash' | 'expense' | 'report' | 'settings' | 'user' | 'menu' | 'search' | 'bell' | 'chevron' | 'calendar' | 'clock' | 'chart' | 'bolt' | 'wallet' | 'plus' | 'arrow' | 'warning' | 'crown' | 'receipt' | 'check' | 'money' | 'lock' | 'unlock' | 'logout' | 'key' | 'shieldCheck' | 'eye' | 'eyeOff' | 'copy' | 'phone' | 'mail' | 'download' | 'upload' | 'refresh' | 'mapPin' | 'minus' | 'square' | 'close' | 'maximize' | 'minimize' | 'info' | 'barcode' | 'edit' | 'trash' | 'moreHorizontal' | 'userPlus' | 'ban'
 const paths: Record<IconName, ReactNode> = {
   minus: <path d="M5 12h14" />,
   square: <rect width="16" height="16" x="4" y="4" rx="2" />,
@@ -21,7 +21,7 @@ const paths: Record<IconName, ReactNode> = {
   cash: <><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M8 7V4h8v3" /><circle cx="12" cy="14" r="3" /><path d="M12 12v4" /></>,
   expense: <path d="M4 8h16v13H4zM8 8V5h8v3M9 4h6M9 14h6M12 11v6" />,
   report: <path d="M5 2h9l5 5v15H5zM14 2v6h5M9 17v-5M12 17v-3M15 17v-7" />,
-  settings: <><path d="m9 3 1-2h4l1 2 3 2 2 1-1 4v4l1 4-2 1-3 2-1 2h-4l-1-2-3-2-2-1 1-4v-4L4 6l2-1z" /><circle cx="12" cy="12" r="3" /></>,
+  settings: <><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>,
   user: <><circle cx="12" cy="7" r="4" /><path d="M4 22v-3a8 8 0 0 1 16 0v3z" /></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   search: <><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></>,
@@ -53,6 +53,12 @@ const paths: Record<IconName, ReactNode> = {
   upload: <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />,
   refresh: <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16M16 21h5v-5" />,
   info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>,
+  barcode: <><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 7v10M10 7v10M13 7v10M17 7v10" /></>,
+  edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></>,
+  trash: <><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M10 11v6M14 11v6" /></>,
+  moreHorizontal: <><circle cx="5" cy="12" r="1.5" fill="currentColor" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /><circle cx="19" cy="12" r="1.5" fill="currentColor" /></>,
+  userPlus: <><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><path d="M20 8v6M23 11h-6" /></>,
+  ban: <><circle cx="12" cy="12" r="9" /><path d="m4.93 4.93 14.14 14.14" /></>,
 }
 export function Icon({ name, size = 20, className = '' }: { name: IconName; size?: number; className?: string }) {
   return <svg className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>

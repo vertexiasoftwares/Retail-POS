@@ -180,7 +180,7 @@ export function registerAuthRoutes(
     if (!guarded) return;
 
     try {
-      const users = auth.listUsers();
+      const users = auth.listUsers(guarded.token);
       return users;
     } catch (err: any) {
       return reply.status(400).send({ error: 'UserListError', message: err?.message || 'Failed to list staff users.', statusCode: 400 });
@@ -194,7 +194,7 @@ export function registerAuthRoutes(
     if (!guarded) return;
 
     try {
-      const users = await auth.createUser(body!);
+      const users = await auth.createUser(body!, guarded.token);
       return users;
     } catch (err: any) {
       return reply.status(400).send({ error: 'UserCreateError', message: err?.message || 'Failed to create staff user.', statusCode: 400 });
@@ -208,10 +208,24 @@ export function registerAuthRoutes(
     if (!guarded) return;
 
     try {
-      const users = auth.updateUser(body!);
+      const users = auth.updateUser(body!, guarded.token);
       return users;
     } catch (err: any) {
       return reply.status(400).send({ error: 'UserUpdateError', message: err?.message || 'Failed to update staff user.', statusCode: 400 });
+    }
+  });
+
+  // DELETE /api/auth/users/:userId
+  app.delete('/api/auth/users/:userId', async (request, reply) => {
+    const { userId } = request.params as { userId: string };
+    const guarded = enforceAuth(request, reply, auth, db, 'users.manage', undefined, true);
+    if (!guarded) return;
+
+    try {
+      const users = auth.deleteUser(userId, guarded.token);
+      return users;
+    } catch (err: any) {
+      return reply.status(400).send({ error: 'UserDeleteError', message: err?.message || 'Failed to delete staff user.', statusCode: 400 });
     }
   });
 
@@ -225,7 +239,7 @@ export function registerAuthRoutes(
     if (!guarded) return;
 
     try {
-      await auth.resetPassword(body.userId, body.password);
+      await auth.resetPassword(body.userId, body.password, guarded.token);
       return { ok: true, message: 'Password reset successfully.' };
     } catch (err: any) {
       return reply.status(400).send({ error: 'PasswordResetError', message: err?.message || 'Failed to reset password.', statusCode: 400 });

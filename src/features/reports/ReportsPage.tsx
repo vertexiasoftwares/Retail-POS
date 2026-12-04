@@ -59,6 +59,19 @@ const formatCompactPaisa = (paisa: number) => {
   return String(Math.round(rupees))
 }
 
+function buildSmoothCurve(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return ''
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i]
+    const p1 = pts[i + 1]
+    const cx = ((p0.x + p1.x) / 2).toFixed(1)
+    d += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`
+  }
+  return d
+}
+
 function SalesTrendChart({
   points,
   granularity,
@@ -68,37 +81,40 @@ function SalesTrendChart({
   granularity: ReportTrendGranularity
   onGranularityChange: (g: ReportTrendGranularity) => void
 }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
+
   const maxVal = useMemo(() => {
     let peak = 0
     for (const p of points) {
       if (p.netSalesPaisa > peak) peak = p.netSalesPaisa
       if (p.salesPaisa > peak) peak = p.salesPaisa
+      if (p.grossProfitPaisa > peak) peak = p.grossProfitPaisa
     }
     return peak > 0 ? peak : 10000
   }, [points])
 
   const plotted = useMemo(() => {
-    const left = 20
-    const right = 480
-    const top = 24
-    const bottom = 166
+    const left = 26
+    const right = 478
+    const top = 22
+    const bottom = 164
     const height = bottom - top
     return points.map((p, index) => {
       const x = points.length === 1 ? (left + right) / 2 : left + (index / (points.length - 1)) * (right - left)
       const val = Math.max(0, p.netSalesPaisa)
+      const profitVal = Math.max(0, p.grossProfitPaisa)
       const y = bottom - (val / maxVal) * height
-      return { ...p, x, y }
+      const profitY = bottom - (profitVal / maxVal) * height
+      return { ...p, x, y, profitY }
     })
   }, [points, maxVal])
 
-  const linePath = useMemo(() => {
-    if (plotted.length === 0) return ''
-    return plotted.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-  }, [plotted])
+  const linePath = useMemo(() => buildSmoothCurve(plotted.map(p => ({ x: p.x, y: p.y }))), [plotted])
+  const profitPath = useMemo(() => buildSmoothCurve(plotted.map(p => ({ x: p.x, y: p.profitY }))), [plotted])
 
   const areaPath = useMemo(() => {
     if (plotted.length < 2) return ''
-    return `${linePath} L ${plotted[plotted.length - 1].x.toFixed(1)} 166 L ${plotted[0].x.toFixed(1)} 166 Z`
+    return `${linePath} L ${plotted[plotted.length - 1].x.toFixed(1)} 164 L ${plotted[0].x.toFixed(1)} 164 Z`
   }, [linePath, plotted])
 
   const yTicks = [maxVal, Math.round(maxVal * 0.75), Math.round(maxVal * 0.5), Math.round(maxVal * 0.25), 0]
@@ -114,10 +130,22 @@ function SalesTrendChart({
     return result
   }, [plotted])
 
+  const activePoint = hoveredIdx !== null ? plotted[hoveredIdx] ?? null : null
+
   return (
     <div className="medkit-card">
       <div className="medkit-card-header">
-        <h2>Sales Trend</h2>
+        <div className="flex items-center gap-4 flex-wrap">
+          <h2>Sales Trend</h2>
+          <div className="flex items-center gap-3 text-xs font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#5E0CF3]" /> Net Sales
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Gross Profit
+            </span>
+          </div>
+        </div>
         <select
           aria-label="Sales trend grouping"
           value={granularity}
@@ -138,32 +166,151 @@ function SalesTrendChart({
             </p>
           </div>
         ) : (
-          <div className="relative h-56 w-full flex gap-3">
-            <div className="flex flex-col justify-between text-sm text-slate-700 font-mono pb-6 text-right min-w-[48px]">
+          <div className="relative h-60 w-full flex gap-3">
+            {activePoint && (
+              <div
+                className="pointer-events-none absolute top-1 right-2 z-10 rounded-xl bg-slate-900/95 text-white px-3 py-2 text-xs shadow-lg border border-slate-700/80"
+              >
+                <div className="font-bold text-purple-200 mb-0.5">{activePoint.label}</div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-slate-300">Net Sales:</span>
+                  <span className="font-bold">{money(activePoint.netSalesPaisa)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-slate-300">Gross Profit:</span>
+                  <span className="font-bold text-emerald-400">{money(activePoint.grossProfitPaisa)}</span>
+                </div>
+                {activePoint.returnsPaisa > 0 && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-slate-300">Returns:</span>
+                    <span className="font-semibold text-rose-400">-{money(activePoint.returnsPaisa)}</span>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex flex-col justify-between text-xs text-slate-500 font-mono pb-6 text-right min-w-[48px]">
               {yTicks.map((tick, idx) => (
                 <span key={idx}>{formatCompactPaisa(tick)}</span>
               ))}
             </div>
             <div className="flex-1 flex flex-col min-w-0">
-              <svg className="w-full flex-1" viewBox="0 0 500 185" preserveAspectRatio="none" aria-label="Sales trend chart">
+              <svg
+                className="w-full flex-1 overflow-visible"
+                viewBox="0 0 500 182"
+                aria-label="Sales trend chart"
+                onMouseLeave={() => setHoveredIdx(null)}
+              >
                 <defs>
                   <linearGradient id="realSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#5E0CF3" stopOpacity="0.24" />
-                    <stop offset="100%" stopColor="#5E0CF3" stopOpacity="0.0" />
+                    <stop offset="0%" stopColor="#5E0CF3" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#5E0CF3" stopOpacity="0.01" />
+                  </linearGradient>
+                  <linearGradient id="singleBarGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#5E0CF3" stopOpacity="0.95" />
+                    <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.65" />
                   </linearGradient>
                 </defs>
-                {[24, 60, 95, 130, 166].map(y => (
-                  <line key={y} x1="10" y1={y} x2="490" y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                {[22, 57, 93, 128, 164].map(y => (
+                  <line
+                    key={y}
+                    x1="12"
+                    y1={y}
+                    x2="490"
+                    y2={y}
+                    stroke="#e2e8f0"
+                    strokeWidth="1"
+                    strokeDasharray={y === 164 ? undefined : '4 4'}
+                  />
                 ))}
-                {areaPath && <path d={areaPath} fill="url(#realSalesGrad)" />}
-                {linePath && <path d={linePath} fill="none" stroke="#5E0CF3" strokeWidth="3" />}
-                {plotted.map(p => (
-                  <circle key={p.periodKey} cx={p.x} cy={p.y} r="4.5" fill="#5E0CF3">
-                    <title>{`${p.label}: Net ${money(p.netSalesPaisa)} (Profit ${money(p.grossProfitPaisa)})`}</title>
-                  </circle>
-                ))}
+                {plotted.length === 1 ? (
+                  <g onMouseEnter={() => setHoveredIdx(0)}>
+                    <rect
+                      x={plotted[0].x - 28}
+                      y={plotted[0].y}
+                      width="56"
+                      height={Math.max(4, 164 - plotted[0].y)}
+                      rx="8"
+                      fill="url(#singleBarGrad)"
+                    />
+                    <rect
+                      x={plotted[0].x + 36}
+                      y={plotted[0].profitY}
+                      width="36"
+                      height={Math.max(4, 164 - plotted[0].profitY)}
+                      rx="7"
+                      fill="#10b981"
+                      opacity="0.88"
+                    />
+                  </g>
+                ) : (
+                  <>
+                    {areaPath && <path d={areaPath} fill="url(#realSalesGrad)" />}
+                    {profitPath && (
+                      <path
+                        d={profitPath}
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2.2"
+                        strokeDasharray="5 4"
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {linePath && (
+                      <path
+                        d={linePath}
+                        fill="none"
+                        stroke="#5E0CF3"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                      />
+                    )}
+                  </>
+                )}
+                {activePoint && (
+                  <line
+                    x1={activePoint.x}
+                    y1="16"
+                    x2={activePoint.x}
+                    y2="164"
+                    stroke="#a855f7"
+                    strokeWidth="1.2"
+                    strokeDasharray="3 3"
+                  />
+                )}
+                {plotted.map((p, idx) => {
+                  const isHovered = hoveredIdx === idx
+                  return (
+                    <g
+                      key={p.periodKey}
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
+                      {plotted.length > 1 && (
+                        <>
+                          <circle
+                            cx={p.x}
+                            cy={p.profitY}
+                            r={isHovered ? 4 : 2.8}
+                            fill="#10b981"
+                            stroke="#ffffff"
+                            strokeWidth="1.5"
+                          />
+                          <circle
+                            cx={p.x}
+                            cy={p.y}
+                            r={isHovered ? 6 : 4}
+                            fill={isHovered ? '#ffffff' : '#5E0CF3'}
+                            stroke="#5E0CF3"
+                            strokeWidth={isHovered ? 3 : 2}
+                          />
+                        </>
+                      )}
+                    </g>
+                  )
+                })}
               </svg>
-              <div className="flex justify-between text-sm text-slate-700 font-mono pt-1 px-2">
+              <div className="flex justify-between text-xs text-slate-500 font-mono pt-1 px-2">
                 {xLabels.map(p => (
                   <span key={p.periodKey} className="truncate">{p.label}</span>
                 ))}
@@ -189,6 +336,7 @@ function BreakdownDonut({
   segments: Array<{ label: string; amountPaisa: number }>
   emptyMessage: string
 }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const positive = useMemo(
     () => segments.filter(s => s.amountPaisa > 0).slice(0, 6),
     [segments]
@@ -197,6 +345,7 @@ function BreakdownDonut({
     () => positive.reduce((acc, s) => acc + s.amountPaisa, 0),
     [positive]
   )
+  const activeSeg = hoveredIdx !== null ? positive[hoveredIdx] ?? null : null
 
   return (
     <div className="medkit-card">
@@ -211,14 +360,18 @@ function BreakdownDonut({
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-5 w-full min-w-0">
-            <div className="relative w-32 h-32 flex-shrink-0">
-              <svg className="w-full h-full transform -rotate-90 overflow-visible" viewBox="0 0 42 42">
+            <div className="relative w-36 h-36 flex-shrink-0">
+              <svg
+                className="w-full h-full transform -rotate-90 overflow-visible"
+                viewBox="0 0 42 42"
+                onMouseLeave={() => setHoveredIdx(null)}
+              >
                 <circle
                   className="text-slate-100"
                   cx="21"
                   cy="21"
                   r="15.9155"
-                  strokeWidth="4.6"
+                  strokeWidth="4.8"
                   stroke="currentColor"
                   fill="none"
                 />
@@ -228,35 +381,49 @@ function BreakdownDonut({
                     const pct = (seg.amountPaisa / positiveSum) * 100
                     const dashOffset = -offset
                     offset += pct
+                    const isActive = hoveredIdx === idx
                     return (
                       <circle
                         key={seg.label}
                         cx="21"
                         cy="21"
                         r="15.9155"
-                        strokeWidth="4.6"
+                        strokeWidth={isActive ? '6.2' : '4.8'}
                         stroke={CHART_COLORS[idx % CHART_COLORS.length]}
                         strokeDasharray={`${pct} ${Math.max(0, 100 - pct)}`}
                         strokeDashoffset={dashOffset}
+                        strokeLinecap="butt"
                         fill="none"
+                        style={{ cursor: 'pointer', transition: 'stroke-width 0.15s ease' }}
+                        onMouseEnter={() => setHoveredIdx(idx)}
                       />
                     )
                   })
                 })()}
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-                <span className="text-sm font-bold text-slate-900 font-heading leading-tight">
-                  {money(totalPaisa)}
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                <span className="text-xs font-bold text-slate-900 font-heading leading-tight">
+                  {money(activeSeg ? activeSeg.amountPaisa : totalPaisa)}
                 </span>
-                <span className="text-sm text-slate-600 leading-tight">{centerLabel}</span>
+                <span className="text-[11px] text-slate-500 leading-tight truncate max-w-[92px]">
+                  {activeSeg ? activeSeg.label : centerLabel}
+                </span>
               </div>
             </div>
 
             <div className="flex-1 space-y-2 text-sm min-w-[180px]">
               {positive.map((seg, idx) => {
                 const pct = Math.round((seg.amountPaisa / positiveSum) * 100)
+                const isActive = hoveredIdx === idx
                 return (
-                  <div key={seg.label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div
+                    key={seg.label}
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                    className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 py-1 rounded-lg transition cursor-pointer ${
+                      isActive ? 'bg-purple-50' : ''
+                    }`}
+                  >
                     <span className="flex items-center gap-2 text-slate-700 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"

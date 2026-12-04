@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { PosPaymentMethod } from '../../types/desktop-api'
 
+export type ReceiptPaperWidth = '58mm' | '80mm'
+
 export type PosSettings = {
   // Store contact details shown on receipts
   businessPhone: string
@@ -8,6 +10,7 @@ export type PosSettings = {
   businessAddress: string
   taxNumber: string
   // Receipt settings
+  receiptPaperWidth: ReceiptPaperWidth
   receiptHeader: string
   receiptFooter: string
   showLogoOnReceipt: boolean
@@ -35,6 +38,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   businessCity: '',
   businessAddress: '',
   taxNumber: '',
+  receiptPaperWidth: '80mm',
   receiptHeader: '',
   receiptFooter: 'Thank you for shopping with us.',
   showLogoOnReceipt: true,
@@ -60,6 +64,7 @@ export function getPosSettings(): PosSettings {
         businessCity: localStorage.getItem('vtx_biz_city') ?? '',
         businessAddress: localStorage.getItem('vtx_biz_address') ?? '',
         taxNumber: localStorage.getItem('vtx_biz_ntn') ?? '',
+        receiptPaperWidth: localStorage.getItem('vtx_receipt_paper_width') === '58mm' ? '58mm' : '80mm',
         receiptHeader: localStorage.getItem('vtx_receipt_header') ?? '',
         receiptFooter: localStorage.getItem('vtx_receipt_footer') ?? DEFAULT_POS_SETTINGS.receiptFooter,
         showLogoOnReceipt: localStorage.getItem('vtx_receipt_logo') !== 'false',
@@ -71,6 +76,7 @@ export function getPosSettings(): PosSettings {
     return {
       ...DEFAULT_POS_SETTINGS,
       ...parsed,
+      receiptPaperWidth: parsed.receiptPaperWidth === '58mm' ? '58mm' : '80mm',
       defaultMinStock: Math.max(0, Number(parsed.defaultMinStock ?? 5) || 0),
       defaultOpeningCashRupees: Math.max(0, Number(parsed.defaultOpeningCashRupees ?? 0) || 0),
       shimmerDurationSec:

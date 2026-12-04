@@ -188,7 +188,15 @@ export class LicenseClient {
     return this.status()
   }
   async automatic() {
-    if (this.busy || !this.state?.lease || !this.trust || this.failure) return
+    if (this.busy) return
+    if (this.options.cloudClient) {
+      try {
+        await this.options.cloudClient.automaticRefresh(this.clock())
+      } catch {
+        /* Existing signed cloud receipt decides offline availability. */
+      }
+    }
+    if (!this.state?.lease || !this.trust || this.failure) return
     try { await this.refresh() } catch { /* Existing signed validity decides whether operations remain available. */ }
   }
 }

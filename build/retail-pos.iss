@@ -61,6 +61,10 @@ CloseApplicationsFilter=*.exe,*.dll,*.node
 RestartApplications=no
 SetupLogging=yes
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "autostart"; Description: "Start Vertexia Retail POS background server automatically when Windows starts"; GroupDescription: "Background Service:"
+
 [Files]
 ; Includes Electron, built React web app, Fastify LAN server, production node_modules,
 ; and brand icons. Customer data and private keys stay outside {app}; no data-delete actions.
@@ -68,14 +72,44 @@ Source: "{#MyPackageDir}\*"; DestDir: "{app}"; Excludes: ".env,.env.*,*.pem,reso
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "VertexiaRetailPOS"; ValueData: """{app}\{#MyAppExeName}"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} in Browser"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 var
   PublisherLabel: TNewStaticText;
+
+procedure KillRunningApp;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM "{#MyAppExeName}" /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(800);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID = wpReady then
+    KillRunningApp;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  KillRunningApp;
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    KillRunningApp;
+end;
 
 procedure InitializeWizard;
 begin

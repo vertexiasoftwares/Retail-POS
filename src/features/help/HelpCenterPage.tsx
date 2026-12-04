@@ -10,7 +10,6 @@ import {
   formatLicenseExpiry,
   getSupportTelHref,
   SUPPORT_CONFIG,
-  VERTEXIA_BRAND_LOGO,
 } from '../../shared/config/supportConfig'
 import { useHelpTranslation } from '../../shared/i18n/helpDictionary'
 import { triggerRefreshShimmer } from '../../services/retail-events'
@@ -195,9 +194,9 @@ export default function HelpCenterPage(props: PageProps) {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 260, flex: '1 1 320px' }}>
             <img
-              src={VERTEXIA_BRAND_LOGO}
+              src="./help-brand-logo-transparent.png"
               alt={SUPPORT_CONFIG.companyName}
-              style={{ width: 48, height: 48, objectFit: 'contain', flexShrink: 0 }}
+              style={{ width: 56, height: 44, objectFit: 'contain', flexShrink: 0 }}
             />
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

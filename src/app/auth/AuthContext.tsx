@@ -7,6 +7,7 @@ import { LoginPage } from './LoginPage'
 import { RegisterPage } from './RegisterPage'
 import { LicenseActivation } from './LicenseActivation'
 import { ShimmerLoading } from '../../shared/ui/ShimmerLoading'
+import { fetchCloudLicenseStatus, type CloudLicenseStatusOutput } from '../../services/cloudLicensing'
 
 type AuthView = 'login' | 'register' | 'activate'
 
@@ -65,7 +66,7 @@ function PasswordChange({
             name="newPassword"
             type="password"
             autoComplete="new-password"
-            minLength={8}
+            minLength={4}
             maxLength={128}
             required
             value={next}
@@ -83,7 +84,7 @@ function PasswordChange({
             onChange={event => setConfirm(event.target.value)}
           />
         </label>
-        <small>Use 8–128 characters.</small>
+        <small>Use 4–128 characters.</small>
         {error && (
           <p className="auth-error" role="alert">
             {error}
@@ -108,6 +109,7 @@ function PasswordChange({
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [licenseStatus, setLicenseStatus] = useState<CloudLicenseStatusOutput | null>(null)
   const [error, setError] = useState('')
   const [view, setView] = useState<AuthView>('login')
 
@@ -117,11 +119,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     try {
-      const s = await window.vertexia.auth.status()
+      const [s, lic] = await Promise.all([
+        window.vertexia.auth.status(),
+        fetchCloudLicenseStatus(),
+      ])
       setStatus(s)
+      setLicenseStatus(lic)
       setError('')
       if (s.needsSetup) {
         setView('register')
+      } else if (!lic.accessAllowed) {
+        setView(current => (current === 'register' || current === 'login' ? current : 'activate'))
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load sign in.')
@@ -139,12 +147,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const focus = () => void refresh()
     window.addEventListener('focus', focus)
     window.addEventListener('vertexia:auth-refresh', focus)
+    window.addEventListener('vertexia:license-changed', focus)
     return () => {
       window.clearTimeout(initial)
       window.clearInterval(timer)
       unsubscribe?.()
       window.removeEventListener('focus', focus)
       window.removeEventListener('vertexia:auth-refresh', focus)
+      window.removeEventListener('vertexia:license-changed', focus)
     }
   }, [refresh])
 
@@ -168,8 +178,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     selectBranch: async id => acceptSession(await window.vertexia!.auth.selectBranch(id)),
   }
 
-  if (!status || !session || session.mustChangePassword) {
-    if (!status) {
+  if (!status || !licenseStatus || !session || session.mustChangePassword) {
+    if (!status || !licenseStatus) {
       return (
         <ShimmerLoading
           title="Vertexia Retail POS"
@@ -194,7 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <RegisterPage
           onSuccess={() => {
             void refresh()
-            setView('login')
+            setView('activate')
           }}
           onNavigateToLogin={() => setView('login')}
           onNavigateToActivate={() => setView('activate')}
@@ -215,7 +225,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
     }
 
-    // Default to login view
     return (
       <LoginPage
         businessName={status.businessName}

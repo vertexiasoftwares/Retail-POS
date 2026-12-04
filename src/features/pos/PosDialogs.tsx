@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
 import { Icon } from '../../shared/ui/Icon'
-import { getPosSettings, usePosSettings, useSystemLogo } from '../../shared/settings/posSettings'
+import { getPosSettings, savePosSettings, usePosSettings, useSystemLogo, type ReceiptPaperWidth } from '../../shared/settings/posSettings'
 import type { PosController } from './usePos'
 import { formatPosMoney as money } from './pos-format'
 
@@ -326,6 +326,7 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
   if (!preview) return null
 
   const addressLine = [settings.businessAddress, settings.businessCity].filter(Boolean).join(', ')
+  const paperWidth: ReceiptPaperWidth = settings.receiptPaperWidth === '58mm' ? '58mm' : '80mm'
 
   return (
     <div
@@ -335,6 +336,7 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
         if (event.target === event.currentTarget) pos.closeBillPreview()
       }}
     >
+      <style>{`@media print { @page { size: ${paperWidth} auto; margin: 0; } }`}</style>
       <section className="pos-modal receipt-modal" role="dialog" aria-modal="true" aria-label="Bill Preview">
         <header>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -346,7 +348,7 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
           </button>
         </header>
 
-        <div className="receipt-print">
+        <div className="receipt-print" data-paper-width={paperWidth}>
           <div className="receipt-brand">
             {settings.showLogoOnReceipt && (
               <img
@@ -437,6 +439,23 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
 
         <div className="receipt-confirm-hint">
           Bill will only be saved to Sales &amp; Stock when you click <strong>Complete Bill</strong>.
+        </div>
+
+        <div className="receipt-paper-bar">
+          <span>Thermal Paper Width</span>
+          <div className="receipt-paper-toggle" role="group" aria-label="Thermal paper width">
+            {(['58mm', '80mm'] as const).map(width => (
+              <button
+                key={width}
+                type="button"
+                className={paperWidth === width ? 'active' : undefined}
+                disabled={pos.busy}
+                onClick={() => savePosSettings({ receiptPaperWidth: width })}
+              >
+                {width}
+              </button>
+            ))}
+          </div>
         </div>
 
         <footer className="receipt-actions">

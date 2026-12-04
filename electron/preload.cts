@@ -67,6 +67,7 @@ const api: VertexiaDesktopApi = {
     listUsers: () => ipcRenderer.invoke('auth:list-users'),
     createUser: input => ipcRenderer.invoke('auth:create-user', input),
     updateUser: input => ipcRenderer.invoke('auth:update-user', input),
+    deleteUser: userId => ipcRenderer.invoke('auth:delete-user', userId),
     resetPassword: (userId, password) => ipcRenderer.invoke('auth:reset-password', userId, password),
     changePassword: (currentPassword, newPassword) => ipcRenderer.invoke('auth:change-password', currentPassword, newPassword),
     verifyPassword: (password) => ipcRenderer.invoke('auth:verify-password', password),

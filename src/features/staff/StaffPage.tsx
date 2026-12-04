@@ -98,12 +98,14 @@ export default function StaffPage(props: PageProps) {
   const [showAddModal, setShowAddModal] = useState(false)
   const [editing, setEditing] = useState<StaffUser | null>(null)
   const [resettingUser, setResettingUser] = useState<StaffUser | null>(null)
+  const [deletingUser, setDeletingUser] = useState<StaffUser | null>(null)
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null)
 
   // Add staff form
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [showAddPassword, setShowAddPassword] = useState(false)
   const [role, setRole] = useState<UserRole>('Cashier')
   const [branchIds, setBranchIds] = useState([session!.branchId])
   const [allowedTabs, setAllowedTabs] = useState<string[]>(getDefaultTabsForRole('Cashier'))
@@ -113,8 +115,9 @@ export default function StaffPage(props: PageProps) {
     setShowAddModal(false)
     setEditing(null)
     setResettingUser(null)
+    setDeletingUser(null)
     setOpenActionMenuId(null)
-  }, showAddModal || Boolean(editing) || Boolean(resettingUser) || Boolean(openActionMenuId))
+  }, showAddModal || Boolean(editing) || Boolean(resettingUser) || Boolean(deletingUser) || Boolean(openActionMenuId))
 
   const load = async () => {
     try {
@@ -129,7 +132,7 @@ export default function StaffPage(props: PageProps) {
         setSelectedUser(records[0])
       }
     } catch (cause) {
-      setError(String(cause))
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setLoading(false)
     }
@@ -244,7 +247,9 @@ export default function StaffPage(props: PageProps) {
               }}
               className="medkit-btn-primary"
             >
-              <span>+</span> Add Staff ▾
+              <Icon name="userPlus" size={15} />
+              <span>Add Staff</span>
+              <Icon name="chevron" size={13} />
             </button>
           </div>
         </div>
@@ -503,10 +508,10 @@ export default function StaffPage(props: PageProps) {
                               setSelectedUser(user)
                               setOpenActionMenuId(openActionMenuId === user.id ? null : user.id)
                             }}
-                            className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-[#5E0CF3] hover:bg-purple-50 transition-colors"
                             title="Actions"
                           >
-                            ···
+                            <Icon name="moreHorizontal" size={16} />
                           </button>
                           {openActionMenuId === user.id && (
                             <div
@@ -524,7 +529,7 @@ export default function StaffPage(props: PageProps) {
                                 }}
                                 className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
                               >
-                                <span>✏️</span> Edit Staff & Tabs
+                                <Icon name="edit" size={14} /> Edit Staff & Tabs
                               </button>
                               {user.hasLogin && (
                                 <button
@@ -535,7 +540,7 @@ export default function StaffPage(props: PageProps) {
                                   }}
                                   className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
                                 >
-                                  <span>🔑</span> Reset Password
+                                  <Icon name="key" size={14} /> Reset Password
                                 </button>
                               )}
                               <button
@@ -543,11 +548,14 @@ export default function StaffPage(props: PageProps) {
                                 onClick={() => {
                                   setOpenActionMenuId(null)
                                   void run(async () => {
+                                    const safeBranchIds = user.branchIds.length
+                                      ? user.branchIds
+                                      : businessBranches.slice(0, 1).map(b => b.id)
                                     const result = await window.vertexia!.auth.updateUser({
                                       userId: user.id,
                                       role: user.role as UserRole,
                                       isActive: !user.isActive,
-                                      branchIds: user.branchIds,
+                                      branchIds: safeBranchIds,
                                       allowedTabs: user.allowedTabs,
                                     })
                                     setUsers(result)
@@ -556,13 +564,25 @@ export default function StaffPage(props: PageProps) {
                                 }}
                                 className={`w-full px-3 py-2 flex items-center gap-2 font-medium ${
                                   user.isActive
-                                    ? 'text-rose-600 hover:bg-rose-50'
+                                    ? 'text-amber-600 hover:bg-amber-50'
                                     : 'text-emerald-600 hover:bg-emerald-50'
                                 }`}
                               >
-                                <span>{user.isActive ? '🚫' : '✅'}</span>
+                                <Icon name={user.isActive ? 'ban' : 'check'} size={14} />
                                 {user.isActive ? 'Deactivate Account' : 'Activate Account'}
                               </button>
+                              {user.id !== session?.userId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null)
+                                    setDeletingUser(user)
+                                  }}
+                                  className="w-full px-3 py-2 text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-medium border-t border-slate-100"
+                                >
+                                  <Icon name="trash" size={14} /> Delete User
+                                </button>
+                              )}
                             </div>
                           )}
                         </td>
@@ -652,23 +672,35 @@ export default function StaffPage(props: PageProps) {
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(selectedUser)}
-                      className="medkit-btn-secondary py-1.5 px-3 text-xs"
-                    >
-                      Edit
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(selectedUser)}
+                        className="medkit-btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Icon name="edit" size={13} /> Edit
+                      </button>
+                      {selectedUser.id !== session?.userId && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingUser(selectedUser)}
+                          className="py-1.5 px-2.5 text-xs rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 font-medium"
+                          title="Delete User"
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Staff Details */}
                   <div className="space-y-2 py-3 border-t border-b border-slate-100 text-xs text-slate-600 mb-4">
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-400">📞</span>
+                      <Icon name="phone" size={13} className="text-slate-400" />
                       <span className="font-mono">0301 2345678</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-400">✉️</span>
+                      <Icon name="mail" size={13} className="text-slate-400" />
                       <span>{selectedUser.username ? `${selectedUser.username}@noormart.com` : 'No email'}</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -845,7 +877,7 @@ export default function StaffPage(props: PageProps) {
         {/* Modal: Add Staff */}
         {showAddModal && (
           <div className="medkit-modal-backdrop" onClick={() => setShowAddModal(false)}>
-            <div className="medkit-modal" onClick={e => e.stopPropagation()}>
+            <div className="medkit-modal medkit-modal-lg" onClick={e => e.stopPropagation()}>
               <div className="medkit-modal-header">
                 <h2>Create Staff Account</h2>
                 <button
@@ -877,64 +909,94 @@ export default function StaffPage(props: PageProps) {
                   })
                 }}
               >
-                <div className="medkit-modal-body">
-                  <div className="medkit-form-group">
-                    <label>Full Name *</label>
-                    <input
-                      required
-                      maxLength={120}
-                      value={name}
-                      onChange={e => setName(e.target.value)}
-                      placeholder="e.g. Ali Raza"
-                    />
+                <div className="medkit-modal-body space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="medkit-form-group !mb-0">
+                      <label>Full Name *</label>
+                      <input
+                        required
+                        maxLength={120}
+                        value={name}
+                        onChange={e => setName(e.target.value)}
+                        placeholder="e.g. Ali Raza"
+                      />
+                    </div>
+                    <div className="medkit-form-group !mb-0">
+                      <label>Username *</label>
+                      <input
+                        required
+                        minLength={3}
+                        maxLength={64}
+                        value={username}
+                        onChange={e => setUsername(e.target.value)}
+                        placeholder="e.g. aliraza"
+                      />
+                    </div>
+                    <div className="medkit-form-group !mb-0">
+                      <label>Password *</label>
+                      <div className="relative">
+                        <input
+                          required
+                          type={showAddPassword ? 'text' : 'password'}
+                          minLength={4}
+                          maxLength={128}
+                          value={password}
+                          onChange={e => setPassword(e.target.value)}
+                          placeholder="Min 4 characters"
+                          style={{ paddingRight: 38 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAddPassword(prev => !prev)}
+                          aria-label={showAddPassword ? 'Hide password' : 'Show password'}
+                          style={{
+                            position: 'absolute',
+                            right: 10,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            background: 'transparent',
+                            border: 0,
+                            padding: 4,
+                            color: '#64748b',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Icon name={showAddPassword ? 'eyeOff' : 'eye'} size={16} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="medkit-form-group !mb-0">
+                      <label>Role *</label>
+                      <select
+                        value={role}
+                        onChange={e => {
+                          const nextRole = e.target.value as UserRole
+                          setRole(nextRole)
+                          setAllowedTabs(getDefaultTabsForRole(nextRole))
+                        }}
+                      >
+                        {roles.map(r => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                  <div className="medkit-form-group">
-                    <label>Username *</label>
-                    <input
-                      required
-                      minLength={3}
-                      maxLength={64}
-                      value={username}
-                      onChange={e => setUsername(e.target.value)}
-                      placeholder="e.g. aliraza"
-                    />
-                  </div>
-                  <div className="medkit-form-group">
-                    <label>Temporary Password *</label>
-                    <input
-                      required
-                      type="password"
-                      minLength={8}
-                      maxLength={128}
-                      value={password}
-                      onChange={e => setPassword(e.target.value)}
-                      placeholder="Min 8 characters"
-                    />
-                  </div>
-                  <div className="medkit-form-group">
-                    <label>Role *</label>
-                    <select
-                      value={role}
-                      onChange={e => {
-                        const nextRole = e.target.value as UserRole
-                        setRole(nextRole)
-                        setAllowedTabs(getDefaultTabsForRole(nextRole))
-                      }}
-                    >
-                      {roles.map(r => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="medkit-form-group">
+
+                  <div className="medkit-form-group !mb-0">
                     <label>Branch Access *</label>
-                    <div className="space-y-1.5 mt-1">
+                    <div className="flex flex-wrap gap-3 mt-1">
                       {activeBranchList.map(b => (
-                        <label key={b.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                        <label
+                          key={b.id}
+                          className="!inline-flex !items-center !gap-2 !mb-0 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+                        >
                           <input
                             type="checkbox"
+                            className="!w-4 !h-4 !p-0 !m-0 shrink-0"
                             checked={branchIds.includes(b.id)}
                             onChange={e => {
                               if (e.target.checked) setBranchIds([...branchIds, b.id])
@@ -947,7 +1009,7 @@ export default function StaffPage(props: PageProps) {
                     </div>
                   </div>
 
-                  <div className="medkit-form-group">
+                  <div className="medkit-form-group !mb-0">
                     <div className="flex items-center justify-between mb-1">
                       <label className="!mb-0 font-semibold text-slate-800">Allowed Sidebar Tabs *</label>
                       <div className="flex items-center gap-2">
@@ -971,7 +1033,7 @@ export default function StaffPage(props: PageProps) {
                     <p className="text-[11px] text-slate-500 mb-2">
                       Jis tab par tick hoga, user ko sirf wahi tab sidebar mein nazar aayega aur access hoga.
                     </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl max-h-60 overflow-y-auto">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl max-h-52 overflow-y-auto">
                       {ALL_SIDEBAR_TABS.map(tab => {
                         const isSelected = allowedTabs.includes(tab)
                         const iconName = TAB_ICONS[tab] || 'box'
@@ -1221,11 +1283,11 @@ export default function StaffPage(props: PageProps) {
                     <input
                       required
                       type="password"
-                      minLength={8}
+                      minLength={4}
                       maxLength={128}
                       value={resetPassword}
                       onChange={e => setResetPassword(e.target.value)}
-                      placeholder="Min 8 characters"
+                      placeholder="Min 4 characters"
                     />
                   </div>
                 </div>
@@ -1242,6 +1304,63 @@ export default function StaffPage(props: PageProps) {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Delete Staff Confirmation */}
+        {deletingUser && (
+          <div className="medkit-modal-backdrop" onClick={() => setDeletingUser(null)}>
+            <div className="medkit-modal max-w-md" onClick={e => e.stopPropagation()}>
+              <div className="medkit-modal-header">
+                <h2 className="text-rose-600 flex items-center gap-2">
+                  <Icon name="trash" size={18} /> Delete User Account
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setDeletingUser(null)}
+                  className="text-slate-400 hover:text-slate-600 text-lg"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="medkit-modal-body space-y-2 text-sm text-slate-600">
+                <p>
+                  Are you sure you want to delete <strong>{deletingUser.name}</strong>
+                  {deletingUser.username ? ` (@${deletingUser.username})` : ''}?
+                </p>
+                <p className="text-xs text-slate-500 bg-rose-50 border border-rose-100 rounded-lg p-3">
+                  This will immediately deactivate the account, log out all active sessions, and remove their login credentials, branch access, and staff data.
+                </p>
+              </div>
+              <div className="medkit-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setDeletingUser(null)}
+                  className="medkit-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const target = deletingUser
+                    void run(async () => {
+                      const result = await window.vertexia!.auth.deleteUser(target.id)
+                      setUsers(result)
+                      if (selectedUser?.id === target.id) {
+                        setSelectedUser(result[0] || null)
+                      }
+                      setDeletingUser(null)
+                      setMessage(`User "${target.name}" deleted and deactivated successfully.`)
+                    })
+                  }}
+                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                >
+                  <Icon name="trash" size={14} /> Delete User
+                </button>
+              </div>
             </div>
           </div>
         )}

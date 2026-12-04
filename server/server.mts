@@ -232,6 +232,7 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
     } catch {}
 
     return {
+      service: 'vertexia-retail-pos',
       status: 'ok',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime() * 100) / 100,

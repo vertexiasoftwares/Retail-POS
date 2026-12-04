@@ -220,3 +220,176 @@ test('Phase 7: Retail POS vs Pharmacy POS MedKit licensing product isolation & F
   assert.equal(resumeJson.accessAllowed, true)
   assert.equal(resumeJson.status, 'ACTIVE')
 })
+
+test('Permanent cloud license offline validity, null/omitted offlineUntil, and safe automatic refresh', async t => {
+  const { CloudLicenseClient } = await import('../electron-dist/electron/licensing/cloudClient.mjs')
+  const { LicenseClient } = await import('../electron-dist/electron/licensing/client.mjs')
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vtx-perm-offline-'))
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }))
+
+  const pair = crypto.generateKeyPairSync('ed25519')
+  const privateKey = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  const publicKey = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+
+  const signReceipt = payload => {
+    const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+    const sig = crypto.sign(null, Buffer.from(body), crypto.createPrivateKey(privateKey)).toString('base64url')
+    return `${body}.${sig}`
+  }
+
+  let nextReceiptPayload = null
+  let refreshCalls = 0
+  let shouldFailNetwork = false
+
+  const transport = async (url, init) => {
+    const action = url.split('/').pop()
+    const body = JSON.parse(init.body)
+    if (action === 'register') {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    }
+    if (action === 'refresh') {
+      refreshCalls += 1
+    }
+    if (shouldFailNetwork) {
+      throw new TypeError('fetch failed')
+    }
+    const receipt = signReceipt({
+      ...nextReceiptPayload,
+      deviceId: nextReceiptPayload.deviceId,
+      issuedAt: body.timestamp,
+    })
+    return new Response(JSON.stringify({ receipt }), { status: 200 })
+  }
+
+  const clientDir = path.join(tmpDir, 'cloud')
+  const cloudClient = new CloudLicenseClient(clientDir, {
+    serverUrl: 'https://license.test.local',
+    publicKey,
+    transport,
+  })
+  const reg = {
+    businessId: 'biz_perm_1',
+    businessName: 'Al-Noor Mart',
+    ownerName: 'Tariq',
+    phone: '03001234567',
+    city: 'Lahore',
+  }
+  cloudClient.saveRegistration(reg)
+
+  // 1. Permanent license with offlineUntil: null -> active, offline_until is null (never 1970-01-01)
+  nextReceiptPayload = {
+    version: 1,
+    product: 'retail-pos',
+    businessId: 'biz_perm_1',
+    licenseId: 'lic_perm_1',
+    deviceId: cloudClient.deviceId,
+    status: 'ACTIVE',
+    permanent: true,
+    expiresAt: null,
+    offlineUntil: null,
+  }
+  const resNull = await cloudClient.activate('VR-11111111-22222222-33333333-44444444', 'biz_perm_1')
+  assert.equal(resNull.accessAllowed, true)
+  assert.equal(resNull.status, 'ACTIVE')
+  assert.equal(resNull.license_type, 'PERMANENT')
+  assert.equal(resNull.expires_at, null)
+  assert.equal(resNull.offline_until, null)
+
+  // 2. Permanent license with omitted offlineUntil (undefined) -> no RangeError, still active
+  nextReceiptPayload = {
+    version: 1,
+    product: 'retail-pos',
+    businessId: 'biz_perm_1',
+    licenseId: 'lic_perm_1',
+    deviceId: cloudClient.deviceId,
+    status: 'ACTIVE',
+    permanent: true,
+    expiresAt: null,
+  }
+  const resOmitted = await cloudClient.refresh()
+  assert.equal(resOmitted.accessAllowed, true)
+  assert.equal(resOmitted.status, 'ACTIVE')
+  assert.equal(resOmitted.offline_until, null)
+
+  // 3. Permanent license with past offlineUntil -> still allowed indefinitely offline
+  nextReceiptPayload = {
+    version: 1,
+    product: 'retail-pos',
+    businessId: 'biz_perm_1',
+    licenseId: 'lic_perm_1',
+    deviceId: cloudClient.deviceId,
+    status: 'ACTIVE',
+    permanent: true,
+    expiresAt: null,
+    offlineUntil: Date.now() - 86400000,
+  }
+  const resPastOffline = await cloudClient.refresh()
+  assert.equal(resPastOffline.accessAllowed, true)
+  assert.equal(resPastOffline.status, 'ACTIVE')
+  assert.equal(resPastOffline.offline_until, null)
+
+  // 4. Dated license with past offlineUntil -> blocked offline
+  nextReceiptPayload = {
+    version: 1,
+    product: 'retail-pos',
+    businessId: 'biz_perm_1',
+    licenseId: 'lic_dated_1',
+    deviceId: cloudClient.deviceId,
+    status: 'ACTIVE',
+    permanent: false,
+    expiresAt: Date.now() + 30 * 86400000,
+    offlineUntil: Date.now() - 60000,
+  }
+  const resDatedExpiredOffline = await cloudClient.refresh()
+  assert.equal(resDatedExpiredOffline.accessAllowed, false)
+  assert.equal(resDatedExpiredOffline.status, 'ACTIVATION_REQUIRED')
+
+  // Restore permanent receipt for automatic refresh test
+  nextReceiptPayload = {
+    version: 1,
+    product: 'retail-pos',
+    businessId: 'biz_perm_1',
+    licenseId: 'lic_perm_1',
+    deviceId: cloudClient.deviceId,
+    status: 'ACTIVE',
+    permanent: true,
+    expiresAt: null,
+    offlineUntil: null,
+  }
+  await cloudClient.refresh()
+
+  // 5. LicenseClient.automatic() refreshes cloudClient when interval elapsed, throttles repeats, and survives network failure
+  let fakeNow = Date.now()
+  const localClient = new LicenseClient({
+    path: path.join(tmpDir, 'device.bin'),
+    trust: null,
+    binding: () => '0123456789abcdef0123456789abcdef',
+    protector: {
+      encrypt: v => Buffer.from(v, 'utf8'),
+      decrypt: b => b.toString('utf8'),
+    },
+    clock: () => fakeNow,
+    cloudClient,
+  })
+
+  refreshCalls = 0
+  // Within 6h cooldown -> should NOT hit server
+  await localClient.automatic()
+  assert.equal(refreshCalls, 0)
+
+  // Advance clock by 7 hours -> should refresh once, then throttle on immediate repeat
+  fakeNow += 7 * 60 * 60 * 1000
+  await localClient.automatic()
+  assert.equal(refreshCalls, 1)
+  await localClient.automatic()
+  assert.equal(refreshCalls, 1)
+
+  // Network failure -> must not crash or break offline permanent access
+  fakeNow += 7 * 60 * 60 * 1000
+  shouldFailNetwork = true
+  await localClient.automatic()
+  assert.equal(refreshCalls, 2)
+  assert.equal(localClient.status().canTransact, true)
+  assert.equal(localClient.status().state, 'active')
+})
