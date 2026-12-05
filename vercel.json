@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
+  "buildCommand": null,
+  "outputDirectory": null,
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 15,
