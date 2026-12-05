@@ -3,7 +3,7 @@
   "version": 2,
   "framework": null,
   "buildCommand": "node -e \"console.log('API-only deployment: skipping frontend build')\"",
-  "outputDirectory": null,
+  "outputDirectory": "public",
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 15,
