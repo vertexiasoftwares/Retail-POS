@@ -41,6 +41,7 @@ dist-ssr
 backups/
 cloud-dist/
 cloud-pg-dist/
+cloud-pg/**/*.mjs
 remote-dist/
 server-dist/
 installer-dist/

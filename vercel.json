@@ -2,13 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "buildCommand": "node -e \"console.log('API-only deployment: skipping frontend build')\"",
+  "buildCommand": "npm run build:vercel-api",
   "outputDirectory": "public",
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/certs/**"
+      "includeFiles": "cloud-pg/**"
     }
   }
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildPoolConfig, checkDatabaseHealth } from '../cloud-pg-dist/cloud-pg/db/pool.mjs'
 import { loadMigrationFiles, runMigrations } from '../cloud-pg-dist/cloud-pg/migrations/runner.mjs'
@@ -108,5 +110,22 @@ test('applySecurityAndCors blocks disallowed origins and permits configured orig
   } finally {
     if (prevOrigins === undefined) delete process.env.CLOUD_CORS_ORIGINS
     else process.env.CLOUD_CORS_ORIGINS = prevOrigins
+  }
+})
+
+test('Vercel API cloud-pg build emits required .mjs modules and bundled TLS CA certificate', () => {
+  const rootDir = fileURLToPath(new URL('..', import.meta.url))
+  const requiredFiles = [
+    'cloud-pg/db/pool.mjs',
+    'cloud-pg/auth/crypto.mjs',
+    'cloud-pg/auth/rate-limit.mjs',
+    'cloud-pg/auth/service.mjs',
+    'cloud-pg/sync/hmac.mjs',
+    'cloud-pg/sync/node-crypto.mjs',
+    'cloud-pg/sync/service.mjs',
+    'cloud-pg/certs/supabase-prod-ca-2021.crt',
+  ]
+  for (const relPath of requiredFiles) {
+    assert.equal(existsSync(join(rootDir, relPath)), true, `Missing required Vercel runtime file: ${relPath}`)
   }
 })

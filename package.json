@@ -15,6 +15,7 @@
     "build:electron": "node -e \"require('node:fs').rmSync('electron-dist',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json",
     "build:cloud": "node -e \"require('node:fs').rmSync('cloud-dist',{recursive:true,force:true})\" && tsc -p cloud-server/tsconfig.json",
     "build:cloud-pg": "node -e \"require('node:fs').rmSync('cloud-pg-dist',{recursive:true,force:true})\" && tsc -p cloud-pg/tsconfig.json && node -e \"const fs=require('node:fs');fs.mkdirSync('cloud-pg-dist/cloud-pg/migrations',{recursive:true});for(const f of fs.readdirSync('cloud-pg/migrations'))if(f.endsWith('.sql'))fs.copyFileSync('cloud-pg/migrations/'+f,'cloud-pg-dist/cloud-pg/migrations/'+f);if(fs.existsSync('cloud-pg/certs')){fs.mkdirSync('cloud-pg-dist/cloud-pg/certs',{recursive:true});for(const f of fs.readdirSync('cloud-pg/certs'))if(f.endsWith('.crt'))fs.copyFileSync('cloud-pg/certs/'+f,'cloud-pg-dist/cloud-pg/certs/'+f)}\"",
+    "build:vercel-api": "tsc -p cloud-pg/tsconfig.vercel.json",
     "db:migrate": "npm run build:cloud-pg && node cloud-pg-dist/cloud-pg/migrations/runner.mjs",
     "db:seed:dev": "npm run build:cloud-pg && node cloud-pg-dist/cloud-pg/migrations/seed-dev.mjs",
     "test:cloud-pg": "npm run build:cloud-pg && tsc -p api/tsconfig.json && node --test tests/cloud-pg.test.mjs tests/cloud-pg-auth.test.mjs tests/cloud-pg-sync.test.mjs tests/cloud-pg-two-way-sync.test.mjs",
