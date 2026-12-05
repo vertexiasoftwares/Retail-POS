@@ -766,4 +766,10 @@ export const migrations = [
       INSERT OR IGNORE INTO sync_state(key, value, updated_at) VALUES ('last_pushed_seq', '0', datetime('now'));
     `,
   },
+  {
+    version: 18,
+    sql: `
+      ALTER TABLE users ADD COLUMN deleted_at TEXT;
+    `,
+  },
 ] as const

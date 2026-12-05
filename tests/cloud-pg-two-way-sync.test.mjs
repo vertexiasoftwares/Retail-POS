@@ -1,0 +1,454 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { test } from 'node:test'
+import { VertexiaDatabase } from '../electron-dist/electron/database/database.mjs'
+import { AuthRepository } from '../electron-dist/electron/database/auth.mjs'
+import { HybridSyncEngine } from '../electron-dist/electron/sync/engine.mjs'
+import { getSyncStateValue } from '../electron-dist/electron/sync/outbox.mjs'
+import { registerBusinessOwner } from '../cloud-pg-dist/cloud-pg/auth/service.mjs'
+import { handleSyncAction } from '../cloud-pg-dist/api/v1/sync/[action].js'
+
+process.env.NODE_ENV = 'test'
+
+function createTwoWayMockPool() {
+  const state = {
+    businesses: [],
+    counters: [],
+    users: [],
+    memberships: [],
+    devices: [],
+    sessions: [],
+    rateLimits: new Map(),
+    auditLogs: [],
+    syncCounters: new Map(),
+    rolePermissions: new Map([
+      ['OWNER', ['dashboard.read', 'pos.sell', 'sales.read', 'sync.read', 'devices.manage']],
+    ]),
+    syncEvents: [],
+    syncCheckpoints: [],
+    syncConflicts: [],
+    products: [],
+    stockLevels: [],
+    stockMovements: [],
+    sales: [],
+  }
+
+  let savepoint = null
+  const clone = v => JSON.parse(JSON.stringify(v))
+
+  const execQuery = async (sql, params = []) => {
+    const q = sql.replace(/\s+/g, ' ').trim()
+    if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') return { rows: [], rowCount: 0 }
+    if (q.startsWith('SAVEPOINT ')) {
+      savepoint = clone({
+        syncEvents: state.syncEvents,
+        products: state.products,
+        stockLevels: state.stockLevels,
+        stockMovements: state.stockMovements,
+        sales: state.sales,
+      })
+      return { rows: [], rowCount: 0 }
+    }
+    if (q.startsWith('ROLLBACK TO SAVEPOINT ') && savepoint) {
+      Object.assign(state, savepoint)
+      return { rows: [], rowCount: 0 }
+    }
+    if (q.startsWith('RELEASE SAVEPOINT ')) { savepoint = null; return { rows: [], rowCount: 0 } }
+
+    if (q.startsWith('INSERT INTO auth_rate_limits')) {
+      return { rows: [{ attempt_count: 1, reset_at: new Date(params[1]) }], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT 1 FROM users WHERE email = $1')) return { rows: [], rowCount: 0 }
+    if (q.startsWith('INSERT INTO users')) {
+      const row = { id: randomUUID(), email: params[0], full_name: params[1], password_hash: params[2], is_active: true }
+      state.users.push(row)
+      return { rows: [row], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO business_memberships')) {
+      const row = { id: randomUUID(), business_id: params[0], user_id: params[1], role_code: 'OWNER', custom_permissions: [], is_active: true, credential_version: 1 }
+      state.memberships.push(row)
+      return { rows: [row], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO devices')) {
+      if (q.includes('node_secret_enc')) {
+        const [business_id, user_id, device_name, node_id, platform, app_version, node_secret_enc, credential_issued_at] = params
+        const existing = state.devices.find(x => x.business_id === business_id && x.node_id === node_id)
+        if (existing) {
+          existing.user_id = user_id
+          existing.node_secret_enc = node_secret_enc
+          existing.credential_issued_at = credential_issued_at
+          return { rows: [{ id: existing.id }], rowCount: 1 }
+        }
+        const row = {
+          id: randomUUID(), business_id, user_id, device_type: 'desktop_pos', device_name, node_id,
+          platform, app_version, is_revoked: false, node_secret_enc, credential_issued_at, credential_expires_at: null,
+        }
+        state.devices.push(row)
+        return { rows: [{ id: row.id }], rowCount: 1 }
+      }
+      const row = { id: randomUUID(), business_id: params[0], user_id: params[1], device_type: params[2], device_name: params[3], node_id: null, is_revoked: false, node_secret_enc: null, credential_expires_at: null }
+      state.devices.push(row)
+      return { rows: [row], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO sessions')) {
+      const row = { id: randomUUID(), user_id: params[0], business_id: params[1], device_id: params[2], refresh_token_hash: params[3], token_family_id: params[4], credential_version: params[5], expires_at: new Date(params[8]), revoked_at: null }
+      state.sessions.push(row)
+      return { rows: [row], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT permission_code FROM role_permissions')) {
+      const perms = state.rolePermissions.get(params[0]) ?? []
+      return { rows: perms.map(p => ({ permission_code: p })), rowCount: perms.length }
+    }
+    if (q.includes('WHERE s.id = $1 AND s.user_id = $2 AND s.business_id = $3')) {
+      const s = state.sessions.find(x => x.id === params[0] && x.user_id === params[1] && x.business_id === params[2])
+      if (!s) return { rows: [], rowCount: 0 }
+      const u = state.users.find(x => x.id === s.user_id)
+      const b = state.businesses.find(x => x.id === s.business_id)
+      const d = state.devices.find(x => x.id === s.device_id)
+      const m = state.memberships.find(x => x.user_id === s.user_id && x.business_id === s.business_id)
+      return {
+        rows: [{
+          user_id: u.id, email: u.email, full_name: u.full_name, user_active: u.is_active,
+          business_id: b.id, shop_uuid: b.shop_uuid, business_name: b.name, business_active: b.is_active,
+          session_id: s.id, session_revoked: s.revoked_at, session_expires: s.expires_at,
+          device_id: d.id, device_revoked: d.is_revoked,
+          role_code: m.role_code, custom_permissions: m.custom_permissions, membership_active: m.is_active, credential_version: m.credential_version,
+        }],
+        rowCount: 1,
+      }
+    }
+    if (q.startsWith('INSERT INTO businesses')) {
+      const row = { id: randomUUID(), shop_uuid: params[0], name: params[1], city: params[2], phone: params[3], currency: 'PKR', timezone: 'Asia/Karachi', is_active: true }
+      state.businesses.push(row)
+      return { rows: [row], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT id, shop_uuid, is_active FROM businesses WHERE shop_uuid = $1')) {
+      const b = state.businesses.find(x => x.shop_uuid.toLowerCase() === params[0].toLowerCase())
+      return { rows: b ? [b] : [], rowCount: b ? 1 : 0 }
+    }
+    if (q.startsWith('SELECT id, is_revoked FROM devices WHERE business_id = $1 AND node_id = $2')) {
+      const d = state.devices.find(x => x.business_id === params[0] && x.node_id === params[1])
+      return { rows: d ? [{ id: d.id, is_revoked: d.is_revoked }] : [], rowCount: d ? 1 : 0 }
+    }
+    if (q.startsWith('SELECT id, is_revoked, node_secret_enc, credential_expires_at FROM devices WHERE business_id = $1 AND node_id = $2')) {
+      const d = state.devices.find(x => x.business_id === params[0] && x.node_id === params[1])
+      return { rows: d ? [d] : [], rowCount: d ? 1 : 0 }
+    }
+    if (q.startsWith('INSERT INTO counters')) return { rows: [], rowCount: 1 }
+    if (q.startsWith('SELECT user_id FROM business_memberships')) return { rows: [], rowCount: 0 }
+    if (q.startsWith('INSERT INTO sync_checkpoints')) {
+      const existing = state.syncCheckpoints.find(x => x.business_id === params[0] && x.node_id === params[1])
+      if (!existing) state.syncCheckpoints.push({ business_id: params[0], node_id: params[1], last_pushed_seq: 0, last_pulled_seq: 0 })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT payload_hash, business_seq FROM sync_events')) {
+      const e = state.syncEvents.find(x => x.business_id === params[0] && x.event_id === params[1])
+      return { rows: e ? [e] : [], rowCount: e ? 1 : 0 }
+    }
+    if (q.startsWith('INSERT INTO business_sync_counters')) {
+      const next = (state.syncCounters.get(params[0]) ?? 0) + 1
+      state.syncCounters.set(params[0], next)
+      return { rows: [{ last_seq: next }], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO sync_events')) {
+      state.syncEvents.push({
+        business_id: params[0], business_seq: params[1], event_id: params[2],
+        entity_type: params[3], entity_id: params[4], operation: params[5],
+        counter_id: params[6], node_id: params[7], sync_epoch: params[8],
+        payload: JSON.parse(params[9]), payload_hash: params[10], origin_source: 'local', occurred_at: new Date(params[11]),
+      })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT sync_version, name, selling_price_paisa FROM products')) {
+      const p = state.products.find(x => x.business_id === params[0] && x.id === params[1])
+      return { rows: p ? [p] : [], rowCount: p ? 1 : 0 }
+    }
+    if (q.startsWith('INSERT INTO products')) {
+      const existing = state.products.find(x => x.business_id === params[0] && x.id === params[1])
+      if (existing) { existing.name = params[4]; existing.selling_price_paisa = params[9] }
+      else state.products.push({ business_id: params[0], id: params[1], name: params[4], selling_price_paisa: params[9], sync_version: params[14] })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO stock_movements')) {
+      if (state.stockMovements.some(x => x.business_id === params[0] && x.id === params[1])) return { rows: [], rowCount: 0 }
+      state.stockMovements.push({ business_id: params[0], id: params[1], product_id: params[2], quantity_delta_milli: params[4] })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT quantity_milli FROM stock_levels')) {
+      const sl = state.stockLevels.find(x => x.business_id === params[0] && x.product_id === params[1])
+      return { rows: sl ? [sl] : [], rowCount: sl ? 1 : 0 }
+    }
+    if (q.startsWith('INSERT INTO stock_levels')) {
+      const sl = state.stockLevels.find(x => x.business_id === params[0] && x.product_id === params[1])
+      if (sl) sl.quantity_milli = params[2]
+      else state.stockLevels.push({ business_id: params[0], product_id: params[1], quantity_milli: params[2] })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO sales')) {
+      if (state.sales.some(x => x.business_id === params[0] && x.id === params[1])) return { rows: [], rowCount: 0 }
+      state.sales.push({ business_id: params[0], id: params[1], invoice_number: params[2], total_paisa: params[12] })
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('INSERT INTO cash_shifts') || q.startsWith('INSERT INTO customers') || q.startsWith('INSERT INTO audit_logs') || q.startsWith('UPDATE businesses SET name')) {
+      return { rows: [], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT business_seq, event_id, origin_source, counter_id, entity_type')) {
+      const [bizId, sinceSeq, limit] = params
+      const rows = state.syncEvents
+        .filter(e => e.business_id === bizId && e.business_seq > sinceSeq && e.origin_source === 'cloud_owner')
+        .sort((a, b) => a.business_seq - b.business_seq)
+        .slice(0, limit)
+      return { rows, rowCount: rows.length }
+    }
+    throw new Error(`Unhandled two-way mock SQL: ${q}`)
+  }
+
+  return {
+    state,
+    query: execQuery,
+    async connect() { return { query: execQuery, release() {} } },
+  }
+}
+
+test('HybridSyncEngine end-to-end two-way sync with /api/v1/sync/*, offline recovery, and zero sync loops', async t => {
+  const db = new VertexiaDatabase(':memory:')
+  t.after(() => db.close())
+  const auth = new AuthRepository(db.connection)
+  await auth.setup({
+    businessName: 'TwoWay Mart',
+    branchName: 'Main Counter',
+    city: 'Karachi',
+    ownerName: 'Owner TwoWay',
+    username: 'owner.twoway',
+    password: 'StrongPassword#2026',
+  })
+
+  // Create a local product while offline
+  const prod = db.saveProduct('branch-main', {
+    name: 'Basmati Rice 5kg',
+    sku: 'RICE-5KG',
+    barcode: '8901234567890',
+    category: 'Grocery',
+    subcategory: '',
+    brand: 'Guard',
+    unit: 'Pack',
+    purchasePricePaisa: 120000,
+    sellingPricePaisa: 150000,
+    mrpPaisa: 160000,
+    minimumStockMilli: 5000,
+    openingStockMilli: 20000,
+    status: 'active',
+    imageDataUrl: null,
+  })
+
+  const pool = createTwoWayMockPool()
+  const cloudOwner = await registerBusinessOwner(pool, {
+    businessName: 'TwoWay Mart',
+    fullName: 'Owner TwoWay',
+    email: 'owner@twoway.pk',
+    password: 'StrongPassword#2026',
+  })
+  // Align local shop_uuid with the Owner's cloud business shopUuid
+  db.connection.prepare("UPDATE app_meta SET value = ? WHERE key = 'shop_uuid'").run(cloudOwner.business.shopUuid)
+
+  let online = false
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!online) throw new Error('ECONNREFUSED: offline')
+    const res = new EventEmitter()
+    res.statusCode = 200
+    res.body = ''
+    res.setHeader = () => {}
+    res.end = chunk => { if (chunk) res.body += String(chunk) }
+    await handleSyncAction(
+      {
+        method: init.method || 'POST',
+        url: new URL(String(url)).pathname,
+        headers: init.headers || {},
+        body: init.body,
+      },
+      res,
+      pool,
+    )
+    return {
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      async json() { return JSON.parse(res.body) },
+      async text() { return res.body },
+    }
+  }
+
+  const secretStore = {
+    encrypt: plain => `safeStorage:v1:${Buffer.from(plain, 'utf8').toString('base64')}`,
+    decrypt: stored => Buffer.from(stored.slice('safeStorage:v1:'.length), 'base64').toString('utf8'),
+  }
+
+  const engine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    ownerAccessToken: cloudOwner.accessToken,
+    secretStore,
+    apiMode: 'v1',
+    fetchImpl,
+  })
+
+  // 1. Offline cycle: fails gracefully, local outbox remains pending/failed
+  const offlineRes = await engine.triggerNow()
+  assert.equal(offlineRes.synced, false)
+  const pendingBefore = db.connection.prepare("SELECT COUNT(*) AS cnt FROM sync_outbox WHERE status <> 'acked'").get().cnt
+  assert.ok(pendingBefore > 0)
+
+  // 2. Reconnect: registers node, pushes local product to /api/v1/sync/push, acks outbox
+  online = true
+  // Reset next_attempt_at so immediate trigger picks up the previously failed batch
+  db.connection.prepare("UPDATE sync_outbox SET next_attempt_at = '2000-01-01T00:00:00Z'").run()
+  const onlineRes = await engine.triggerNow()
+  assert.equal(onlineRes.synced, true, String(onlineRes.error || ''))
+  assert.ok(onlineRes.pushedCount > 0)
+  assert.equal(pool.state.products.length, 1)
+  assert.equal(pool.state.products[0].selling_price_paisa, 150000)
+
+  // 3. Owner edits product price remotely -> queued as cloud_owner event -> pulled & reconciled into local SQLite
+  const bizId = pool.state.businesses[0].id
+  const nextSeq = (pool.state.syncCounters.get(bizId) ?? 0) + 1
+  pool.state.syncCounters.set(bizId, nextSeq)
+  pool.state.syncEvents.push({
+    business_id: bizId,
+    business_seq: nextSeq,
+    event_id: 'cloud-evt-price-1',
+    origin_source: 'cloud_owner',
+    counter_id: 'counter-1',
+    entity_type: 'product',
+    entity_id: prod.id,
+    operation: 'upsert',
+    payload: {
+      id: prod.id,
+      branchId: 'branch-main',
+      sku: 'RICE-5KG',
+      name: 'Basmati Rice 5kg',
+      category: 'Grocery',
+      unit: 'Pack',
+      costPricePaisa: 120000,
+      salePricePaisa: 165000,
+      minimumStockMilli: 5000,
+      isActive: true,
+      syncVersion: 9,
+      updatedAt: new Date().toISOString(),
+    },
+    occurred_at: new Date().toISOString(),
+  })
+
+  const pullRes = await engine.triggerNow()
+  assert.equal(pullRes.synced, true)
+  assert.equal(pullRes.pulledCount, 1)
+
+  const updatedLocalProd = db.connection.prepare('SELECT selling_price_paisa FROM products WHERE id = ?').get(prod.id)
+  assert.equal(Number(updatedLocalProd.selling_price_paisa), 165000)
+  assert.equal(Number(getSyncStateValue(db.connection, 'last_pulled_seq', '0')), nextSeq)
+
+  // Zero sync loop: no new outbox event was generated by reconcileCloudEvents!
+  const unackedAfterPull = db.connection.prepare("SELECT COUNT(*) AS cnt FROM sync_outbox WHERE status <> 'acked'").get().cnt
+  assert.equal(unackedAfterPull, 0)
+
+  // Subsequent cycle pulls 0 events and verifies encrypted local secret & Owner-JWT-free sync
+  const storedSecret = getSyncStateValue(db.connection, 'cloud_node_secret', '')
+  assert.ok(storedSecret.startsWith('safeStorage:v1:'))
+  const secondPull = await engine.triggerNow()
+  assert.equal(secondPull.pulledCount, 0)
+
+  // Re-instantiate engine without ownerAccessToken (simulating restart after Owner JWT expired) -> still syncs!
+  const restartedEngine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    secretStore,
+    apiMode: 'v1',
+    fetchImpl,
+  })
+  const postRestart = await restartedEngine.triggerNow()
+  assert.equal(postRestart.synced, true)
+
+  // Re-instantiate on another machine where OS DPAPI cannot decrypt -> forces clean re-link instead of crashing
+  const wrongOsEngine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    secretStore: {
+      encrypt: s => s,
+      decrypt: () => { throw new Error('DPAPI decrypt failed') },
+    },
+    apiMode: 'v1',
+    fetchImpl,
+  })
+  assert.equal(wrongOsEngine.isConfigured(), false)
+})
+
+test('V1 node credential storage is strictly fail-closed when secretStore is unavailable, fails, or encounters plaintext', async t => {
+  const db = new VertexiaDatabase(':memory:')
+  t.after(() => db.close())
+  const auth = new AuthRepository(db.connection)
+  await auth.setup({
+    businessName: 'FailClosed Mart',
+    branchName: 'Main Counter',
+    city: 'Karachi',
+    ownerName: 'FailClosed Owner',
+    username: 'owner.failclosed',
+    password: 'StrongPassword#2026',
+  })
+
+  // 1. V1 registration fails when secretStore is unavailable (no remote register-node call made)
+  let remoteCalled = false
+  const noStoreEngine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    ownerAccessToken: 'owner-jwt-placeholder',
+    apiMode: 'v1',
+    fetchImpl: async () => {
+      remoteCalled = true
+      throw new Error('Should not be called without secretStore')
+    },
+  })
+  assert.equal(noStoreEngine.isConfigured(), false)
+  const noStoreRes = await noStoreEngine.triggerNow()
+  assert.equal(noStoreRes.synced, false)
+  assert.equal(remoteCalled, false)
+  assert.equal(getSyncStateValue(db.connection, 'cloud_node_secret', ''), '')
+
+  // 2. Encryption failure does not mark the node registered or persist plaintext
+  const failingEncryptEngine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    ownerAccessToken: 'owner-jwt-placeholder',
+    secretStore: {
+      encrypt: () => { throw new Error('DPAPI encrypt failed') },
+      decrypt: () => { throw new Error('DPAPI decrypt failed') },
+    },
+    apiMode: 'v1',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { nodeSecret: 'plaintext-secret-must-never-persist' } },
+      async text() { return '' },
+    }),
+  })
+  const failRes = await failingEncryptEngine.triggerNow()
+  assert.equal(failRes.synced, false)
+  assert.equal(failingEncryptEngine.status().registered, false)
+  assert.equal(getSyncStateValue(db.connection, 'cloud_node_secret', ''), '')
+
+  // 3. Existing plaintext cloud_node_secret in SQLite is rejected and deleted on initialization
+  db.connection.prepare(
+    "INSERT INTO sync_state(key, value, updated_at) VALUES ('cloud_node_secret', 'legacy-plaintext-secret', datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+  ).run()
+  const plaintextCheckEngine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    secretStore: {
+      encrypt: p => `safeStorage:v1:${Buffer.from(p, 'utf8').toString('base64')}`,
+      decrypt: s => Buffer.from(s.slice('safeStorage:v1:'.length), 'base64').toString('utf8'),
+    },
+    apiMode: 'v1',
+  })
+  assert.equal(plaintextCheckEngine.isConfigured(), false)
+  assert.equal(plaintextCheckEngine.status().registered, false)
+  assert.equal(getSyncStateValue(db.connection, 'cloud_node_secret', ''), '')
+})

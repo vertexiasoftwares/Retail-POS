@@ -766,6 +766,18 @@ app.whenReady().then(async () => {
     syncEngine = new HybridSyncEngine({
       db: database.connection,
       appVersion: app.getVersion(),
+      apiMode: process.env.VERTEXIA_CLOUD_API_MODE === 'legacy' ? 'legacy' : 'v1',
+      secretStore: safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain: string) => `safeStorage:v1:${safeStorage.encryptString(plain).toString('base64')}`,
+            decrypt: (stored: string) => {
+              if (!stored.startsWith('safeStorage:v1:')) {
+                throw new Error('Plaintext node credential rejected.')
+              }
+              return safeStorage.decryptString(Buffer.from(stored.slice('safeStorage:v1:'.length), 'base64'))
+            },
+          }
+        : undefined,
       onUsersReconciled: userIds => {
         auth?.purgeMemorySessionsForUsers(userIds)
       },

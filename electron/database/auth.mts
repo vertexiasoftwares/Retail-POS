@@ -81,9 +81,7 @@ export class AuthRepository {
     this.desktopSession = value
   }
 
-  constructor(private readonly db: DatabaseSync, private readonly now: () => Date = () => new Date(), private readonly authorizeWrite: (channel: string) => void = () => {}) {
-    try { this.db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT') } catch {}
-  }
+  constructor(private readonly db: DatabaseSync, private readonly now: () => Date = () => new Date(), private readonly authorizeWrite: (channel: string) => void = () => {}) {}
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex')
