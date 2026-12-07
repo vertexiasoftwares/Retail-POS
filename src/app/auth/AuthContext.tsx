@@ -126,10 +126,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus(s)
       setLicenseStatus(lic)
       setError('')
-      if (s.needsSetup) {
-        setView(current => (current === 'register' || current === 'activate' ? current : 'login'))
-      } else if (!lic.accessAllowed) {
+      if (!lic.accessAllowed) {
         setView(current => (current === 'register' || current === 'login' ? current : 'activate'))
+      } else if (s.needsSetup) {
+        setView(current => (current === 'register' || current === 'activate' ? current : 'login'))
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load sign in.')
@@ -178,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     selectBranch: async id => acceptSession(await window.vertexia!.auth.selectBranch(id)),
   }
 
-  if (!status || !licenseStatus || !session || session.mustChangePassword) {
+  if (!status || !licenseStatus || !session || session.mustChangePassword || !licenseStatus.accessAllowed) {
     if (!status || !licenseStatus) {
       return (
         <ShimmerLoading
@@ -212,14 +212,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
     }
 
-    if (view === 'activate') {
+    if (view === 'activate' || (session && !licenseStatus.accessAllowed)) {
       return (
         <LicenseActivation
           onSuccess={() => {
             void refresh()
             setView('login')
           }}
-          onNavigateToLogin={() => setView('login')}
+          onNavigateToLogin={() => {
+            if (session) {
+              void window.vertexia?.auth?.logout().finally(() => {
+                setStatus(current => (current ? { ...current, session: null } : current))
+                setView('login')
+              })
+            } else {
+              setView('login')
+            }
+          }}
           onNavigateToRegister={() => setView('register')}
         />
       )

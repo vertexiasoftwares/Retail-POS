@@ -62,7 +62,9 @@ export function registerAuthRoutes(
             password: body.password,
             licenseReceipt: receipt,
             installationId,
-          }).catch(() => {});
+          }).catch((err: unknown) => {
+            console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
+          });
         }
       }
       return {

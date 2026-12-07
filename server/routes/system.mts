@@ -111,16 +111,16 @@ export function registerSystemRoutes(
       };
     }
     return {
-      status: 'ACTIVE' as const,
-      accessAllowed: true,
-      valid: true,
-      licensed: true,
+      status: 'ACTIVATION_REQUIRED' as const,
+      accessAllowed: false,
+      valid: false,
+      licensed: false,
       businessName: 'Vertexia Retail POS',
-      plan: 'Standalone Dev Server',
-      deviceId: 'server-local',
-      message: 'Standalone development API server active.',
-      license_id: 'VTX-RETAIL-DEV',
-      license_type: 'PERMANENT' as const,
+      plan: 'Hybrid Multi-Counter',
+      deviceId: 'uninitialized',
+      message: 'License activation required.',
+      license_id: 'UNLICENSED',
+      license_type: undefined,
     };
   };
 

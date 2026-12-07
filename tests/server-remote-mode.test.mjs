@@ -269,6 +269,10 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
     const status0 = await (await fetch(`${baseUrl}/api/auth/status`)).json()
     assert.equal(status0.needsSetup, true)
     assert.equal(status0.mode, 'cloud_remote')
+    const licStatus0 = await fetch(`${baseUrl}/api/cloud-license/status`)
+    assert.equal(licStatus0.status, 200)
+    const licJson0 = await licStatus0.json()
+    assert.equal(licJson0.accessAllowed, false)
     const unauthDash = await fetch(`${baseUrl}/api/dashboard/snapshot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
     assert.equal(unauthDash.status, 401)
 

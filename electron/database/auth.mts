@@ -731,6 +731,36 @@ export class AuthRepository {
     })
   }
 
+  verifyOwnerCredentials(loginUsername: string, secret: string): Promise<{ userId: string; fullName: string; username: string }> {
+    return this.serial(async () => {
+      const cleanUser = username(loginUsername)
+      const row = this.db.prepare(
+        `SELECT u.id, u.name, u.role, u.is_active, c.username, c.password_hash, c.locked_until, c.failed_attempts
+         FROM users u
+         JOIN user_credentials c ON c.user_id = u.id
+         WHERE LOWER(c.username) = LOWER(?)
+         LIMIT 1`,
+      ).get(cleanUser) as Row | undefined
+      if (!row || String(row.role) !== 'Owner' || Number(row.is_active) !== 1) {
+        throw new Error('Sign in as an active Owner account to authorize Cloud connection.')
+      }
+      if (row.locked_until && Date.parse(String(row.locked_until)) > this.now().getTime()) {
+        throw new Error('Too many attempts. Try again in 15 minutes.')
+      }
+      if (!await verifyPassword(password(secret), String(row.password_hash))) {
+        const count = Number(row.failed_attempts) + 1
+        this.db.prepare('UPDATE user_credentials SET failed_attempts=?,locked_until=? WHERE user_id=?').run(
+          count >= 5 ? 0 : count,
+          count >= 5 ? new Date(this.now().getTime() + 15 * 60 * 1000).toISOString() : null,
+          String(row.id),
+        )
+        throw new Error('Local Owner password verification failed.')
+      }
+      this.db.prepare('UPDATE user_credentials SET failed_attempts=0,locked_until=NULL WHERE user_id=?').run(String(row.id))
+      return { userId: String(row.id), fullName: String(row.name), username: String(row.username) }
+    })
+  }
+
   updateBusinessProfile(input: BusinessUpdateInput, token?: string): Promise<AuthSession> {
     return this.serial(async () => {
       const effectiveToken = token || getRequestContext()?.sessionToken

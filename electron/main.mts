@@ -86,7 +86,14 @@ const remotePos = new CloudRemoteSessionManager({
   appVersion: app.getVersion(),
 })
 const remotePublicChannels = new Set([
-  'auth:status', 'auth:login', 'auth:logout', 'cloudLicense:status',
+  'auth:status',
+  'auth:login',
+  'auth:logout',
+  'cloudLicense:status',
+  'cloudLicense:register',
+  'cloudLicense:activate',
+  'cloudLicense:refresh',
+  'licensing:status',
 ])
 let smokeAuthority: LicenseAuthority | null = null
 let smokeLicense: ReturnType<LicenseAuthority['issue']> | null = null
@@ -384,7 +391,9 @@ function registerIpc() {
           password: String(password ?? ''),
           licenseReceipt: receipt,
           installationId,
-        }).catch(() => {})
+        }).catch((err: unknown) => {
+          console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
+        })
       }
     }
     return session
@@ -986,15 +995,18 @@ app.whenReady().then(async () => {
         auth?.purgeMemorySessionsForUsers(userIds)
       },
       verifyLocalOwner: async (username: string, password: string) => {
-        const verified = await auth!.verifyCurrentPassword(password)
-        if (!verified?.ok) {
-          throw new Error('Local Owner password verification failed.')
-        }
         const active = auth!.current()
-        if (!active || active.role !== 'Owner' || active.username.toLowerCase() !== username.trim().toLowerCase()) {
-          throw new Error('Sign in locally as the active Owner account to authorize Cloud bootstrap.')
+        if (active) {
+          const verified = await auth!.verifyCurrentPassword(password)
+          if (!verified?.ok) {
+            throw new Error('Local Owner password verification failed.')
+          }
+          if (active.role !== 'Owner' || active.username.toLowerCase() !== username.trim().toLowerCase()) {
+            throw new Error('Sign in locally as the active Owner account to authorize Cloud bootstrap.')
+          }
+          return { userId: active.userId, fullName: active.name, username: active.username }
         }
-        return { userId: active.userId, fullName: active.name, username: active.username }
+        return auth!.verifyOwnerCredentials(username, password)
       },
     })
     let serverBound = false

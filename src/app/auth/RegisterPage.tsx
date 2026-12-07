@@ -80,6 +80,8 @@ export function RegisterPage({ onSuccess, onNavigateToLogin, onNavigateToActivat
             password: formData.password,
             force: true,
           })
+          // Never auto-enter the POS after registration before license activation
+          await window.vertexia.auth.logout().catch(() => {})
         } catch (setupErr: any) {
           console.error('Local setup error:', setupErr)
           setError(setupErr?.message || 'Failed to initialize local store credentials.')

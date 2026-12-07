@@ -220,7 +220,17 @@ export function registerRemoteModeInterceptor(
 
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
     const pathname = request.url.split('?')[0]
-    if (!pathname.startsWith('/api/') || pathname === '/api/health') return
+    if (
+      !pathname.startsWith('/api/') ||
+      pathname === '/api/health' ||
+      pathname === '/api/licensing/status' ||
+      pathname === '/api/cloud-license/status' ||
+      pathname === '/api/cloud-license/register' ||
+      pathname === '/api/cloud-license/activate' ||
+      pathname === '/api/cloud-license/refresh'
+    ) {
+      return
+    }
 
     // Once local SQLite setup is explicitly completed on a Main Shop PC, Remote Mode never intercepts
     if (!auth.status().needsSetup) return

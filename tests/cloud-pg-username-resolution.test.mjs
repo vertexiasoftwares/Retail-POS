@@ -255,3 +255,12 @@ test('Username+password-only login resolves correct shop, handles duplicate user
   assert.equal(reloginB.status, 200)
   assert.equal(reloginB.json.business.shopUuid, bizB.shop_uuid)
 })
+
+test('AuthContext enforces licenseStatus.accessAllowed and RegisterPage logs out after setup', () => {
+  const authContextSrc = readFileSync(new URL('../src/app/auth/AuthContext.tsx', import.meta.url), 'utf8')
+  const registerPageSrc = readFileSync(new URL('../src/app/auth/RegisterPage.tsx', import.meta.url), 'utf8')
+
+  assert.match(authContextSrc, /!licenseStatus\.accessAllowed/)
+  assert.match(authContextSrc, /view === 'activate' \|\| \(session && !licenseStatus\.accessAllowed\)/)
+  assert.match(registerPageSrc, /window\.vertexia\.auth\.logout\(\)/)
+})
