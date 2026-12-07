@@ -119,7 +119,9 @@ test('Vercel API cloud-pg build emits required .mjs modules and bundled TLS CA c
     'cloud-pg/db/pool.mjs',
     'cloud-pg/auth/crypto.mjs',
     'cloud-pg/auth/rate-limit.mjs',
+    'cloud-pg/auth/bootstrap.mjs',
     'cloud-pg/auth/service.mjs',
+    'cloud-pg/auth/unified.mjs',
     'cloud-pg/sync/hmac.mjs',
     'cloud-pg/sync/node-crypto.mjs',
     'cloud-pg/sync/service.mjs',
@@ -127,5 +129,21 @@ test('Vercel API cloud-pg build emits required .mjs modules and bundled TLS CA c
   ]
   for (const relPath of requiredFiles) {
     assert.equal(existsSync(join(rootDir, relPath)), true, `Missing required Vercel runtime file: ${relPath}`)
+  }
+})
+
+test('Vercel health endpoints /api/cloud/health and /api/v1/health return structured JSON health response', async () => {
+  const { default: cloudHealth } = await import('../cloud-pg-dist/api/cloud/health.js')
+  const { default: v1Health } = await import('../cloud-pg-dist/api/v1/health.js')
+
+  for (const handler of [cloudHealth, v1Health]) {
+    const req = { method: 'GET', url: '/api/cloud/health', headers: {} }
+    const res = { statusCode: 200, body: '', setHeader() {}, end(chunk) { if (chunk) this.body += String(chunk) } }
+    await handler(req, res)
+    assert.equal(res.statusCode, 200)
+    const json = JSON.parse(res.body)
+    assert.equal(json.ok, true)
+    assert.equal(json.service, 'vertexia-cloud-api')
+    assert.equal(json.database.engine, 'postgresql')
   }
 })

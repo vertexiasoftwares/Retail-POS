@@ -122,6 +122,15 @@ const api: VertexiaDesktopApi = {
     getSupportInfo: () => ipcRenderer.invoke('system:get-support-info'),
     openExternal: (url: string) => ipcRenderer.invoke('system:open-external', url),
   },
+  sync: {
+    getStatus: () => ipcRenderer.invoke('sync:get-status'),
+    setCloudUrl: (cloudUrl: string) => ipcRenderer.invoke('sync:set-cloud-url', cloudUrl),
+    linkCloud: (input: { email: string; password: string; cloudUrl?: string }) => ipcRenderer.invoke('sync:link-cloud', input),
+    bootstrapCloud: (input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) =>
+      ipcRenderer.invoke('sync:bootstrap-cloud', input),
+    trigger: () => ipcRenderer.invoke('sync:trigger'),
+    retryFailed: () => ipcRenderer.invoke('sync:retry-failed'),
+  },
   zoom: {
     setZoomFactor: (factor: number) => {
       try { webFrame.setZoomFactor(factor) } catch {}

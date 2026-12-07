@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   cloudApi,
   type CustomerRecord,
   type ExpenseRecord,
+  type ProductRecord,
   type PurchaseRecord,
   type SupplierRecord,
 } from '../services/cloudApi'
@@ -14,6 +15,10 @@ export function CustomersScreen({ refreshTick }: { refreshTick: number }) {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [newName, setNewName] = useState('')
+  const [newPhone, setNewPhone] = useState('')
+  const [collectId, setCollectId] = useState('')
+  const [collectRs, setCollectRs] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -41,6 +46,46 @@ export function CustomersScreen({ refreshTick }: { refreshTick: number }) {
     <div>
       <PageHeader title="Customers & Udhaar Ledger" subtitle={`${customers.length} synced named customer(s)`} />
       <ErrorBanner message={error} onRetry={load} />
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            if (!newName.trim()) return
+            setError(null)
+            try {
+              await cloudApi.v1UpsertCustomer({ name: newName.trim(), phone: newPhone.trim() })
+              setNewName(''); setNewPhone('')
+              await load()
+            } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save customer.') }
+          }}
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+        >
+          <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="New customer name" className="flex-1 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <input value={newPhone} onChange={e => setNewPhone(e.target.value)} placeholder="Phone" className="w-32 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <button type="submit" className="rounded-xl bg-[#6d4aff] px-3 py-1.5 text-xs font-semibold text-white">Add Customer</button>
+        </form>
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            const amt = Math.round((Number(collectRs) || 0) * 100)
+            if (!collectId || amt <= 0) return
+            setError(null)
+            try {
+              await cloudApi.v1CollectCustomer({ customerId: collectId, amountPaisa: amt, method: 'cash' })
+              setCollectRs('')
+              await load()
+            } catch (err) { setError(err instanceof Error ? err.message : 'Collection failed.') }
+          }}
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+        >
+          <select value={collectId} onChange={e => setCollectId(e.target.value)} className="flex-1 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs">
+            <option value="">Select customer to collect...</option>
+            {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <input type="number" min={1} value={collectRs} onChange={e => setCollectRs(e.target.value)} placeholder="Rs" className="w-24 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <button type="submit" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Collect</button>
+        </form>
+      </div>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <KpiCard label="Filtered Customers" value={String(filtered.length)} />
         <KpiCard label="Total Udhaar Receivable" value={formatPkr(totalReceivable)} tone="accent" />
@@ -98,6 +143,10 @@ export function SuppliersScreen({ refreshTick }: { refreshTick: number }) {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [supName, setSupName] = useState('')
+  const [supPhone, setSupPhone] = useState('')
+  const [paySupId, setPaySupId] = useState('')
+  const [payRs, setPayRs] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -125,6 +174,46 @@ export function SuppliersScreen({ refreshTick }: { refreshTick: number }) {
     <div>
       <PageHeader title="Suppliers & Payables" subtitle={`${suppliers.length} synced supplier account(s)`} />
       <ErrorBanner message={error} onRetry={load} />
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            if (!supName.trim()) return
+            setError(null)
+            try {
+              await cloudApi.v1UpsertSupplier({ name: supName.trim(), phone: supPhone.trim() })
+              setSupName(''); setSupPhone('')
+              await load()
+            } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save supplier.') }
+          }}
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+        >
+          <input value={supName} onChange={e => setSupName(e.target.value)} placeholder="New supplier name" className="flex-1 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <input value={supPhone} onChange={e => setSupPhone(e.target.value)} placeholder="Phone" className="w-32 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <button type="submit" className="rounded-xl bg-[#6d4aff] px-3 py-1.5 text-xs font-semibold text-white">Add Supplier</button>
+        </form>
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            const amt = Math.round((Number(payRs) || 0) * 100)
+            if (!paySupId || amt <= 0) return
+            setError(null)
+            try {
+              await cloudApi.v1PaySupplier({ supplierId: paySupId, amountPaisa: amt, method: 'cash' })
+              setPayRs('')
+              await load()
+            } catch (err) { setError(err instanceof Error ? err.message : 'Supplier payment failed.') }
+          }}
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+        >
+          <select value={paySupId} onChange={e => setPaySupId(e.target.value)} className="flex-1 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs">
+            <option value="">Select supplier to pay...</option>
+            {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <input type="number" min={1} value={payRs} onChange={e => setPayRs(e.target.value)} placeholder="Rs" className="w-24 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+          <button type="submit" className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">Pay Supplier</button>
+        </form>
+      </div>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <KpiCard label="Suppliers" value={String(filtered.length)} />
         <KpiCard label="Outstanding Supplier Payables" value={formatPkr(totalPayable)} tone="warning" />
@@ -175,19 +264,32 @@ export function SuppliersScreen({ refreshTick }: { refreshTick: number }) {
 
 export function PurchasesScreen({ refreshTick }: { refreshTick: number }) {
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([])
+  const [products, setProducts] = useState<ProductRecord[]>([])
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [purSupplierId, setPurSupplierId] = useState('')
+  const [purProductId, setPurProductId] = useState('')
+  const [purQty, setPurQty] = useState('1')
+  const [purCostRs, setPurCostRs] = useState('0')
+  const [purPaidRs, setPurPaidRs] = useState('0')
 
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const res = await cloudApi.getPurchases({ page, search })
+      const [res, pRes, sRes] = await Promise.all([
+        cloudApi.getPurchases({ page, search }),
+        cloudApi.getProducts(),
+        cloudApi.getSuppliers(),
+      ])
       setPurchases(res.purchases)
       setTotal(res.total)
+      setProducts(pRes.products)
+      setSuppliers(sRes.suppliers)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load purchases.')
     } finally {
@@ -205,6 +307,41 @@ export function PurchasesScreen({ refreshTick }: { refreshTick: number }) {
     <div>
       <PageHeader title="Purchases & Stock Intake" subtitle={`${total} synced purchase invoice(s)`} />
       <ErrorBanner message={error} onRetry={load} />
+      <form
+        onSubmit={async (e: FormEvent) => {
+          e.preventDefault()
+          const qty = Math.max(1, Number(purQty) || 1)
+          const unitCostPaisa = Math.max(0, Math.round((Number(purCostRs) || 0) * 100))
+          const paidPaisa = Math.max(0, Math.round((Number(purPaidRs) || 0) * 100))
+          if (!purProductId) return
+          setError(null)
+          try {
+            const sup = suppliers.find(s => s.id === purSupplierId)
+            await cloudApi.v1CreatePurchase({
+              supplierId: purSupplierId || null,
+              supplierName: sup?.name || '',
+              paidPaisa,
+              items: [{ productId: purProductId, quantityMilli: qty * 1000, unitCostPaisa }],
+            })
+            setPurQty('1'); setPurCostRs('0'); setPurPaidRs('0')
+            await load()
+          } catch (err) { setError(err instanceof Error ? err.message : 'Failed to receive purchase.') }
+        }}
+        className="mb-4 grid grid-cols-1 gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5 sm:grid-cols-6"
+      >
+        <select value={purSupplierId} onChange={e => setPurSupplierId(e.target.value)} className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs">
+          <option value="">Supplier (optional)</option>
+          {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <select value={purProductId} onChange={e => setPurProductId(e.target.value)} className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs">
+          <option value="">Select product...</option>
+          {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <input type="number" min={1} value={purQty} onChange={e => setPurQty(e.target.value)} placeholder="Qty" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input type="number" min={0} value={purCostRs} onChange={e => setPurCostRs(e.target.value)} placeholder="Unit Cost (Rs)" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input type="number" min={0} value={purPaidRs} onChange={e => setPurPaidRs(e.target.value)} placeholder="Paid (Rs)" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <button type="submit" className="rounded-xl bg-[#6d4aff] px-3 py-1.5 text-xs font-semibold text-white">Receive Purchase</button>
+      </form>
       <div className="mb-4 rounded-2xl border border-[#dce6f4] bg-white p-3.5">
         <input
           type="search"
@@ -283,6 +420,9 @@ export function ExpensesScreen({ refreshTick }: { refreshTick: number }) {
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [expCategory, setExpCategory] = useState('Utilities')
+  const [expDesc, setExpDesc] = useState('')
+  const [expRs, setExpRs] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -307,6 +447,25 @@ export function ExpensesScreen({ refreshTick }: { refreshTick: number }) {
     <div>
       <PageHeader title="Shop Expenses" subtitle={`${expenses.length} synced expense entry/entries`} />
       <ErrorBanner message={error} onRetry={load} />
+      <form
+        onSubmit={async (e: FormEvent) => {
+          e.preventDefault()
+          const amt = Math.round((Number(expRs) || 0) * 100)
+          if (!expCategory.trim() || amt <= 0) return
+          setError(null)
+          try {
+            await cloudApi.v1CreateExpense({ category: expCategory.trim(), description: expDesc.trim(), method: 'cash', amountPaisa: amt })
+            setExpDesc(''); setExpRs('')
+            await load()
+          } catch (err) { setError(err instanceof Error ? err.message : 'Failed to post expense.') }
+        }}
+        className="mb-4 flex flex-wrap gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+      >
+        <input value={expCategory} onChange={e => setExpCategory(e.target.value)} placeholder="Category" className="w-36 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input value={expDesc} onChange={e => setExpDesc(e.target.value)} placeholder="Description" className="flex-1 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input type="number" min={1} value={expRs} onChange={e => setExpRs(e.target.value)} placeholder="Amount (Rs)" className="w-28 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <button type="submit" className="rounded-xl bg-[#6d4aff] px-3.5 py-1.5 text-xs font-semibold text-white">Post Expense</button>
+      </form>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <KpiCard label="Recorded Entries" value={String(expenses.length)} />
         <KpiCard label="Cumulative Synced Expenses" value={formatPkr(totalAmount)} tone="warning" />

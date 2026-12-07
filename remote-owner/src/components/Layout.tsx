@@ -25,28 +25,41 @@ import {
 interface NavItem {
   id: NavTarget
   label: string
+  tabKey: string
+  permission?: string
   group: 'Operations' | 'Stock & Parties' | 'Finance & People' | 'Cloud & Security'
   icon: (props: { className?: string }) => ReactNode
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', group: 'Operations', icon: p => <DashboardIcon {...p} /> },
-  { id: 'sales', label: 'Sales', group: 'Operations', icon: p => <ReceiptIcon {...p} /> },
-  { id: 'reports', label: 'Reports', group: 'Operations', icon: p => <BarChartIcon {...p} /> },
-  { id: 'cash-shifts', label: 'Cash Shifts', group: 'Operations', icon: p => <ClockIcon {...p} /> },
-  { id: 'products', label: 'Products', group: 'Stock & Parties', icon: p => <PackageIcon {...p} /> },
-  { id: 'inventory', label: 'Inventory', group: 'Stock & Parties', icon: p => <LayersIcon {...p} /> },
-  { id: 'purchases', label: 'Purchases', group: 'Stock & Parties', icon: p => <ShoppingBagIcon {...p} /> },
-  { id: 'customers', label: 'Customers', group: 'Stock & Parties', icon: p => <UsersIcon {...p} /> },
-  { id: 'suppliers', label: 'Suppliers', group: 'Stock & Parties', icon: p => <TruckIcon {...p} /> },
-  { id: 'expenses', label: 'Expenses', group: 'Finance & People', icon: p => <WalletIcon {...p} /> },
-  { id: 'staff', label: 'Staff', group: 'Finance & People', icon: p => <ShieldIcon {...p} /> },
-  { id: 'counters', label: 'Counters', group: 'Finance & People', icon: p => <MonitorIcon {...p} /> },
-  { id: 'sync-status', label: 'Sync Status', group: 'Cloud & Security', icon: p => <CloudSyncIcon {...p} /> },
-  { id: 'conflicts', label: 'Conflicts', group: 'Cloud & Security', icon: p => <AlertIcon {...p} /> },
-  { id: 'backups', label: 'Backups', group: 'Cloud & Security', icon: p => <DatabaseIcon {...p} /> },
-  { id: 'account', label: 'Account', group: 'Cloud & Security', icon: p => <KeyIcon {...p} /> },
+  { id: 'dashboard', label: 'Dashboard', tabKey: 'Dashboard', permission: 'dashboard.read', group: 'Operations', icon: p => <DashboardIcon {...p} /> },
+  { id: 'pos', label: 'POS Billing', tabKey: 'POS', permission: 'pos.sell', group: 'Operations', icon: p => <ShoppingBagIcon {...p} /> },
+  { id: 'sales', label: 'Sales & Returns', tabKey: 'Sales', permission: 'sales.read', group: 'Operations', icon: p => <ReceiptIcon {...p} /> },
+  { id: 'reports', label: 'Reports', tabKey: 'Reports', permission: 'reports.read', group: 'Operations', icon: p => <BarChartIcon {...p} /> },
+  { id: 'cash-shifts', label: 'Cash Shifts', tabKey: 'Cash & Shifts', permission: 'shifts.read', group: 'Operations', icon: p => <ClockIcon {...p} /> },
+  { id: 'products', label: 'Products & Barcodes', tabKey: 'Products', permission: 'products.read', group: 'Stock & Parties', icon: p => <PackageIcon {...p} /> },
+  { id: 'inventory', label: 'Inventory & Stock', tabKey: 'Inventory', permission: 'products.read', group: 'Stock & Parties', icon: p => <LayersIcon {...p} /> },
+  { id: 'purchases', label: 'Purchases', tabKey: 'Purchases', permission: 'purchases.receive', group: 'Stock & Parties', icon: p => <ShoppingBagIcon {...p} /> },
+  { id: 'customers', label: 'Customers', tabKey: 'Customers', permission: 'customers.read', group: 'Stock & Parties', icon: p => <UsersIcon {...p} /> },
+  { id: 'suppliers', label: 'Suppliers', tabKey: 'Suppliers', permission: 'purchases.receive', group: 'Stock & Parties', icon: p => <TruckIcon {...p} /> },
+  { id: 'expenses', label: 'Expenses', tabKey: 'Expenses', permission: 'expenses.read', group: 'Finance & People', icon: p => <WalletIcon {...p} /> },
+  { id: 'staff', label: 'Staff & Permissions', tabKey: 'Staff', permission: 'users.manage', group: 'Finance & People', icon: p => <ShieldIcon {...p} /> },
+  { id: 'counters', label: 'Counters', tabKey: 'Counters', permission: 'counters.read', group: 'Finance & People', icon: p => <MonitorIcon {...p} /> },
+  { id: 'sync-status', label: 'Sync Status', tabKey: 'Sync Status', permission: 'sync.read', group: 'Cloud & Security', icon: p => <CloudSyncIcon {...p} /> },
+  { id: 'conflicts', label: 'Conflicts', tabKey: 'Conflicts', permission: 'sync.read', group: 'Cloud & Security', icon: p => <AlertIcon {...p} /> },
+  { id: 'backups', label: 'Backups', tabKey: 'Backups', permission: 'backup.manage', group: 'Cloud & Security', icon: p => <DatabaseIcon {...p} /> },
+  { id: 'account', label: 'Account & Password', tabKey: 'Account', group: 'Cloud & Security', icon: p => <KeyIcon {...p} /> },
 ]
+
+export function canSeeNavItem(item: NavItem, session: CloudOwnerSession): boolean {
+  if (session.mustChangePassword) return item.id === 'account'
+  if (item.id === 'account') return true
+  if (item.permission && !session.permissions.includes(item.permission)) return false
+  if (session.allowedTabs && session.allowedTabs.length > 0 && item.id !== 'dashboard') {
+    return session.allowedTabs.includes(item.tabKey)
+  }
+  return true
+}
 
 const GROUPS: NavItem['group'][] = ['Operations', 'Stock & Parties', 'Finance & People', 'Cloud & Security']
 
@@ -91,11 +104,14 @@ export function Layout({
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {GROUPS.map(group => (
+        {GROUPS.map(group => {
+          const visible = NAV_ITEMS.filter(i => i.group === group && canSeeNavItem(i, session))
+          if (!visible.length) return null
+          return (
           <div key={group}>
             <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">{group}</p>
             <div className="space-y-0.5">
-              {NAV_ITEMS.filter(i => i.group === group).map(item => {
+              {visible.map(item => {
                 const active = activeTab === item.id
                 return (
                   <button
@@ -116,7 +132,8 @@ export function Layout({
               })}
             </div>
           </div>
-        ))}
+          )
+        })}
       </div>
 
       <div className="space-y-2 border-t border-white/10 p-3">

@@ -1,12 +1,12 @@
 import { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, powerMonitor, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron'
 import os from 'node:os'
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { LicenseClient } from './licensing/client.mjs'
 import { CloudLicenseClient, type CloudRegistration } from './licensing/cloudClient.mjs'
 import { LicenseAuthority } from './licensing/authority.mjs'
 import { createLicenseServer } from './licensing/server.mjs'
 import type { LicenseTrust } from '../src/types/licensing.js'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -22,7 +22,9 @@ import { authorizeIpc, scopeOperation, licenseBranches } from './ipc-policy.mjs'
 import { requiresTransactionLicense } from './licensing/policy.mjs'
 import type { BusinessSetupInput, BusinessUpdateInput, StaffCreateInput, StaffUpdateInput } from '../src/types/auth.js'
 import type { PurchaseReceiveRequest, StockAdjustmentRequest, SupplierDeleteRequest, SupplierPayRequest } from '../src/types/desktop-api.js'
-import { HybridSyncEngine } from './sync/engine.mjs'
+import { DEFAULT_CLOUD_API_URL, HybridSyncEngine } from './sync/engine.mjs'
+import { listOutboxSummary, retryFailedOutboxEvents } from './sync/outbox.mjs'
+import { CloudRemoteSessionManager } from './sync/remote-pos-adapter.mjs'
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url))
 const developmentUrl = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -79,6 +81,13 @@ let restoreNotice = ''
 let smokeExportPath = ''
 let licensing: LicenseClient | null = null
 let cloudLicense: CloudLicenseClient | null = null
+const remotePos = new CloudRemoteSessionManager({
+  cloudUrl: process.env.VERTEXIA_CLOUD_API_URL || DEFAULT_CLOUD_API_URL,
+  appVersion: app.getVersion(),
+})
+const remotePublicChannels = new Set([
+  'auth:status', 'auth:login', 'auth:logout', 'cloudLicense:status',
+])
 let smokeAuthority: LicenseAuthority | null = null
 let smokeLicense: ReturnType<LicenseAuthority['issue']> | null = null
 let smokeLicenseServer: ReturnType<typeof createLicenseServer> | null = null
@@ -87,29 +96,47 @@ function isPortInUseError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'EADDRINUSE')
 }
 
-async function isExistingVertexiaInstance(port: number): Promise<boolean> {
+async function isOwnedLocalInstance(userDataDir: string, port: number): Promise<boolean> {
+  try {
+    const raw = await readFile(join(userDataDir, 'lan-instance.json'), 'utf8')
+    const parsed = JSON.parse(raw) as { pid?: unknown; port?: unknown; instanceSecret?: unknown }
+    if (
+      Number(parsed?.port) !== port ||
+      !Number.isInteger(parsed?.pid) ||
+      Number(parsed.pid) <= 0 ||
+      typeof parsed?.instanceSecret !== 'string' ||
+      !parsed.instanceSecret
+    ) {
+      return false
+    }
+    process.kill(Number(parsed.pid), 0)
+    return await isExistingVertexiaInstance(port, parsed.instanceSecret)
+  } catch {
+    return false
+  }
+}
+
+async function isExistingVertexiaInstance(port: number, instanceSecret?: string): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       method: 'GET',
-      headers: { accept: 'application/json' },
+      headers: {
+        accept: 'application/json',
+        ...(instanceSecret ? { 'x-vertexia-instance-proof': instanceSecret } : {}),
+      },
       signal: AbortSignal.timeout(2000),
     })
     if (!response.ok) return false
     const payload = (await response.json()) as {
       service?: unknown
       status?: unknown
-      database?: { connected?: unknown; businessId?: unknown }
-      server?: { port?: unknown }
+      instanceVerified?: unknown
     } | null
     if (!payload || typeof payload !== 'object' || payload.status !== 'ok') return false
-    if (payload.service === 'vertexia-retail-pos') return true
-    return Boolean(
-      payload.database &&
-      typeof payload.database.connected === 'boolean' &&
-      typeof payload.database.businessId === 'string' &&
-      payload.server &&
-      Number(payload.server.port) === port
-    )
+    if (instanceSecret) {
+      return payload.service === 'vertexia-retail-pos' && payload.instanceVerified === true
+    }
+    return payload.service === 'vertexia-retail-pos'
   } catch {
     return false
   }
@@ -183,6 +210,18 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
   ipcMain.handle(channel, async (event, ...args: unknown[]) => {
     if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || !trustedUrl(event.senderFrame.url)) throw new Error('Untrusted desktop request.')
     if (maintenance && channel !== 'auth:status') throw new Error(auth ? 'Data restore is in progress. Please wait before using the POS.' : restoreNotice || 'Data recovery requires support.')
+    if (remotePos.isActive() && !remotePublicChannels.has(channel)) {
+      if (channel === 'auth:change-password') {
+        return listener(event, ...args)
+      }
+      try {
+        remotePos.authorize(channel)
+      } catch (error) {
+        if (!remotePos.currentSession()) mainWindow.webContents.send('auth:session-expired')
+        throw error
+      }
+      return remotePos.handleChannel(channel, args)
+    }
     try { authorizeIpc(auth!, database!, channel, args) }
     catch (error) { if (!auth?.current()) mainWindow.webContents.send('auth:session-expired'); throw error }
     const session = auth?.current()
@@ -311,19 +350,114 @@ function registerIpc() {
     mainWindow!.webContents.send('auth:session-expired')
     return result
   })
-  handle('auth:status', () => ({ ...(auth?.status() ?? { needsSetup: false, businessName: 'Vertexia data recovery', session: null }), notice: restoreNotice }))
+  handle('auth:status', () => {
+    if (remotePos.isActive()) {
+      return { ...remotePos.getAuthStatus(), notice: restoreNotice }
+    }
+    return { ...(auth?.status() ?? { needsSetup: false, businessName: 'Vertexia data recovery', session: null }), notice: restoreNotice }
+  })
   handle('auth:setup', (_event, input) => auth!.setup(input as BusinessSetupInput))
-  handle('auth:login', async (_event, username, password) => { const session = await auth!.login(username, password); restoreNotice = ''; return session })
-  handle('auth:logout', () => auth!.logout())
+  handle('auth:login', async (_event, username, password) => {
+    if (remotePos.isActive()) {
+      throw new Error('Sign out before switching accounts.')
+    }
+    const localStatus = auth!.status()
+    if (localStatus.needsSetup) {
+      const session = await remotePos.login(String(username ?? ''), String(password ?? ''))
+      restoreNotice = ''
+      return session
+    }
+    const session = await auth!.login(username, password)
+    restoreNotice = ''
+    return session
+  })
+  handle('auth:logout', async () => {
+    if (remotePos.isActive()) {
+      await remotePos.logout()
+      return
+    }
+    return auth!.logout()
+  })
   handle('auth:select-branch', (_event, branchId) => auth!.selectBranch(requiredId(branchId)))
   handle('auth:list-users', () => auth!.listUsers())
   handle('auth:create-user', (_event, input) => auth!.createUser(input as StaffCreateInput))
   handle('auth:update-user', (_event, input) => auth!.updateUser(input as StaffUpdateInput))
   handle('auth:delete-user', (_event, userId) => auth!.deleteUser(requiredId(userId)))
   handle('auth:reset-password', (_event, userId, password) => auth!.resetPassword(requiredId(userId), password as string))
-  handle('auth:change-password', (_event, current, next) => auth!.changePassword(current as string, next as string))
+  handle('auth:change-password', (_event, current, next) => {
+    if (remotePos.isActive()) {
+      return remotePos.changePassword(String(current ?? ''), String(next ?? ''))
+    }
+    return auth!.changePassword(current as string, next as string)
+  })
   handle('auth:verify-password', (_event, secret) => auth!.verifyCurrentPassword(secret as string))
   handle('auth:update-business', (_event, input) => auth!.updateBusinessProfile(input as BusinessUpdateInput))
+  handle('sync:get-status', () => ({
+    shopUuid: database!.shopUuid,
+    ...listOutboxSummary(database!.connection),
+    engine: syncEngine
+      ? syncEngine.status()
+      : { enabled: false, linked: false, registered: false, cloudUrl: DEFAULT_CLOUD_API_URL, defaultCloudUrl: DEFAULT_CLOUD_API_URL },
+  }))
+  handle('sync:set-cloud-url', (_event, cloudUrl) => {
+    if (!syncEngine) throw new Error('Cloud sync engine is not active.')
+    syncEngine.setCloudUrl(String(cloudUrl ?? ''))
+    return {
+      shopUuid: database!.shopUuid,
+      ...listOutboxSummary(database!.connection),
+      engine: syncEngine.status(),
+    }
+  })
+  handle('sync:link-cloud', async (_event, input) => {
+    if (!syncEngine) throw new Error('Cloud sync engine is not active.')
+    const req = (input ?? {}) as { email?: string; password?: string; cloudUrl?: string }
+    const linked = await syncEngine.linkWithOwnerCredentials({
+      email: String(req.email ?? ''),
+      password: String(req.password ?? ''),
+      cloudUrl: req.cloudUrl ? String(req.cloudUrl) : undefined,
+    })
+    return {
+      ...linked,
+      ...listOutboxSummary(database!.connection),
+      engine: syncEngine.status(),
+    }
+  })
+  handle('sync:bootstrap-cloud', async (_event, input) => {
+    if (!syncEngine) throw new Error('Cloud sync engine is not active.')
+    const req = (input ?? {}) as {
+      username?: string
+      password?: string
+      bootstrapAuthToken?: string
+      cloudUrl?: string
+      licenseReceipt?: string
+      installationId?: string
+    }
+    const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+    const receipt = req.licenseReceipt?.trim() || cloudLicense?.getSignedReceipt() || ''
+    const installationId = req.installationId?.trim() || String(instRow?.value || '')
+    const result = await syncEngine.bootstrapWithLocalOwner({
+      username: String(req.username ?? ''),
+      password: String(req.password ?? ''),
+      bootstrapAuthToken: String(req.bootstrapAuthToken ?? ''),
+      licenseReceipt: receipt,
+      installationId,
+      cloudUrl: req.cloudUrl ? String(req.cloudUrl) : undefined,
+    })
+    return {
+      ...result,
+      ...listOutboxSummary(database!.connection),
+      engine: syncEngine.status(),
+    }
+  })
+  handle('sync:trigger', async () => {
+    if (!syncEngine) return { synced: false, reason: 'Cloud sync engine is not active.' }
+    return syncEngine.triggerNow()
+  })
+  handle('sync:retry-failed', async () => {
+    const retriedCount = retryFailedOutboxEvents(database!.connection, new Date().toISOString())
+    const triggered = syncEngine ? await syncEngine.triggerNow() : null
+    return { ok: true, retriedCount, triggered }
+  })
   handle('retail:get-snapshot', (_event, branchId: unknown) => database!.retail.getSnapshot(requiredId(branchId)))
   handle('retail:adjust-stock', (_event, request: unknown) => database!.retail.adjustStock(request as StockAdjustmentRequest))
   handle('retail:receive-purchase', (_event, request: unknown) => database!.retail.receivePurchase(request as PurchaseReceiveRequest))
@@ -762,7 +896,11 @@ app.whenReady().then(async () => {
   registerIpc()
   const isWebAppMode = !smokeTarget && !developmentUrl
   if (isWebAppMode) {
-    activeLanOrigin = `http://${getPrimaryLanIpv4()}:${LAN_PORT}`
+    const isRemoteFreshInstall = auth!.status().needsSetup
+    const instanceSecret = randomBytes(32).toString('hex')
+    let bindHost = isRemoteFreshInstall ? '127.0.0.1' : LAN_HOST
+    let bindPort = LAN_PORT
+    activeLanOrigin = isRemoteFreshInstall ? `http://127.0.0.1:${bindPort}` : `http://${getPrimaryLanIpv4()}:${bindPort}`
     syncEngine = new HybridSyncEngine({
       db: database.connection,
       appVersion: app.getVersion(),
@@ -781,6 +919,17 @@ app.whenReady().then(async () => {
       onUsersReconciled: userIds => {
         auth?.purgeMemorySessionsForUsers(userIds)
       },
+      verifyLocalOwner: async (username: string, password: string) => {
+        const verified = await auth!.verifyCurrentPassword(password)
+        if (!verified?.ok) {
+          throw new Error('Local Owner password verification failed.')
+        }
+        const active = auth!.current()
+        if (!active || active.role !== 'Owner' || active.username.toLowerCase() !== username.trim().toLowerCase()) {
+          throw new Error('Sign in locally as the active Owner account to authorize Cloud bootstrap.')
+        }
+        return { userId: active.userId, fullName: active.name, username: active.username }
+      },
     })
     let serverBound = false
     while (!serverBound) {
@@ -791,8 +940,8 @@ app.whenReady().then(async () => {
           createServer: (opts: Record<string, unknown>) => Promise<NonNullable<typeof lanServer>>
         }
         lanServer = await createServer({
-          port: LAN_PORT,
-          host: LAN_HOST,
+          port: bindPort,
+          host: bindHost,
           databasePath,
           staticPath: join(moduleDirectory, '../../dist'),
           database,
@@ -801,36 +950,49 @@ app.whenReady().then(async () => {
           licenseClient: licensing,
           cloudLicenseClient: cloudLicense,
           syncController: syncEngine,
+          remotePos,
+          instanceSecret,
           logger: false,
         })
-        await lanServer.start()
-        syncEngine.start()
+        const boundUrl = await lanServer.start()
+        const boundPort = Number(new URL(boundUrl).port || bindPort)
+        activeLanOrigin = isRemoteFreshInstall ? `http://127.0.0.1:${boundPort}` : `http://${getPrimaryLanIpv4()}:${boundPort}`
+        await writeFile(join(app.getPath('userData'), 'lan-instance.json'), JSON.stringify({ pid: process.pid, port: boundPort, instanceSecret }), 'utf8')
+        if (!isRemoteFreshInstall) {
+          syncEngine.start()
+        }
         serverBound = true
-        console.log(`[Vertexia Web Server] Online at ${activeLanOrigin} (0.0.0.0:${LAN_PORT})`)
+        console.log(`[Vertexia Web Server] Online at ${activeLanOrigin} (${bindHost}:${boundPort})`)
       } catch (error) {
         startupError = error
         lanServer = null
-        console.warn(`[Vertexia Web Server] Could not bind LAN server on port ${LAN_PORT}:`, error)
+        console.warn(`[Vertexia Web Server] Could not bind LAN server on port ${bindPort}:`, error)
       }
 
       if (serverBound) break
 
       if (isPortInUseError(startupError)) {
-        const existingVertexia = await isExistingVertexiaInstance(LAN_PORT)
-        if (existingVertexia) {
-          console.log(`[Vertexia Web Server] Verified existing Vertexia instance on port ${LAN_PORT}; opening ${activeLanOrigin}.`)
+        const ownedInstance = await isOwnedLocalInstance(app.getPath('userData'), bindPort)
+        if (ownedInstance) {
+          console.log(`[Vertexia Web Server] Verified existing Vertexia instance owned by current user on port ${bindPort}; opening ${activeLanOrigin}.`)
           await shell.openExternal(activeLanOrigin)
           allowTrayQuit = true
           setTimeout(() => app.quit(), 400)
           return
         }
 
+        if (isRemoteFreshInstall && bindPort !== 0) {
+          // Port 8080 is occupied by another Windows user or application; bind Remote Mode on an isolated ephemeral loopback port
+          bindPort = 0
+          bindHost = '127.0.0.1'
+          continue
+        }
+
         const result = await dialog.showMessageBox({
           type: 'error',
           title: `Port ${LAN_PORT} Already in Use`,
-          message: `Vertexia Retail POS cannot start because port ${LAN_PORT} is already occupied by another application.`,
+          message: `Vertexia Retail POS cannot start because port ${LAN_PORT} is already occupied by another application or Windows user session.`,
           detail:
-            `The service running on port ${LAN_PORT} did not verify as Vertexia Retail POS (/api/health check failed).\n\n` +
             `Please close the other application using port ${LAN_PORT} and click Retry, or click Quit to exit.`,
           buttons: ['Retry', 'Quit'],
           defaultId: 0,
@@ -936,6 +1098,7 @@ app.on('will-quit', () => {
   syncEngine?.stop()
   syncEngine = null
   void lanServer?.stop()
+  void rm(join(app.getPath('userData'), 'lan-instance.json'), { force: true }).catch(() => {})
   smokeLicenseServer?.close()
   smokeAuthority?.close()
   database?.close()

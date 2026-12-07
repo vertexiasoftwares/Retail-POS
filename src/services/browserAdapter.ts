@@ -165,9 +165,8 @@ export function createBrowserAdapter(): VertexiaDesktopApi {
       createUser: async (input: any) => apiClient.post('/auth/users', input),
       updateUser: async (input: any) => apiClient.put('/auth/users', input),
       deleteUser: async (userId: string) => apiClient.delete(`/auth/users/${encodeURIComponent(userId)}`),
-      resetPassword: async (userId: string, password: string) => {
-        await apiClient.post('/auth/users/reset-password', { userId, password });
-      },
+      resetPassword: async (userId: string, password: string) =>
+        apiClient.post<{ ok?: boolean; temporaryPassword?: string; expiresAt?: string } | void>('/auth/users/reset-password', { userId, password }),
       changePassword: async (currentPassword: string, newPassword: string) => {
         const res = await apiClient.post<{ ok: boolean; session: any }>('/auth/change-password', { currentPassword, newPassword });
         return res.session;
@@ -257,6 +256,14 @@ export function createBrowserAdapter(): VertexiaDesktopApi {
         }
         return { opened: false };
       },
+    },
+    sync: {
+      getStatus: async () => apiClient.get('/sync/status'),
+      setCloudUrl: async (cloudUrl: string) => apiClient.post('/sync/cloud-url', { cloudUrl }),
+      linkCloud: async (input: { email: string; password: string; cloudUrl?: string }) => apiClient.post('/sync/link', input),
+      bootstrapCloud: async (input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) => apiClient.post('/sync/bootstrap', input),
+      trigger: async () => apiClient.post('/sync/trigger', {}),
+      retryFailed: async () => apiClient.post('/sync/retry-failed', {}),
     },
     zoom: {
       setZoomFactor: (_factor: number) => {

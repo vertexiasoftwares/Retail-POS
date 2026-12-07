@@ -214,6 +214,10 @@ export class CloudLicenseClient {
     return data
   }
 
+  public getSignedReceipt(): string | null {
+    return this.cache?.receipt ? String(this.cache.receipt) : null
+  }
+
   public inspect(): CloudLicenseStatus {
     const base: CloudLicenseStatus = {
       status: 'ACTIVATION_REQUIRED',

@@ -7,6 +7,9 @@ import { enforceAuth } from '../auth-guard.mjs'
 export interface SyncController {
   status: () => Record<string, unknown>
   triggerNow: () => Promise<Record<string, unknown>>
+  setCloudUrl?: (cloudUrl: string) => string
+  linkWithOwnerCredentials?: (input: { email: string; password: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
+  bootstrapWithLocalOwner?: (input: { username: string; password: string; bootstrapAuthToken: string; licenseReceipt: string; installationId: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
 }
 
 export function registerSyncRoutes(
@@ -58,5 +61,64 @@ export function registerSyncRoutes(
     const retried = retryFailedOutboxEvents(db.connection, new Date().toISOString())
     const triggered = syncController ? await syncController.triggerNow() : null
     return { ok: true, retriedCount: retried, triggered }
+  })
+
+  // POST /api/sync/cloud-url
+  app.post('/api/sync/cloud-url', async (request, reply) => {
+    const guarded = enforceAuth(request, reply, auth, db, 'settings.manage', undefined, true)
+    if (!guarded) return
+    if (!syncController?.setCloudUrl) {
+      return reply.status(400).send({ error: 'SyncUnavailable', message: 'Cloud sync engine is not attached.', statusCode: 400 })
+    }
+    const body = (request.body ?? {}) as { cloudUrl?: string }
+    try {
+      syncController.setCloudUrl(String(body.cloudUrl ?? ''))
+      return { shopUuid: db.shopUuid, ...listOutboxSummary(db.connection), engine: syncController.status() }
+    } catch (err: any) {
+      return reply.status(400).send({ error: 'InvalidCloudUrl', message: err?.message || 'Invalid Cloud URL.', statusCode: 400 })
+    }
+  })
+
+  // POST /api/sync/link
+  app.post('/api/sync/link', async (request, reply) => {
+    const guarded = enforceAuth(request, reply, auth, db, 'settings.manage', undefined, true)
+    if (!guarded) return
+    if (!syncController?.linkWithOwnerCredentials) {
+      return reply.status(400).send({ error: 'SyncUnavailable', message: 'Cloud sync engine is not attached.', statusCode: 400 })
+    }
+    const body = (request.body ?? {}) as { email?: string; password?: string; cloudUrl?: string }
+    try {
+      const result = await syncController.linkWithOwnerCredentials({
+        email: String(body.email ?? ''),
+        password: String(body.password ?? ''),
+        cloudUrl: body.cloudUrl ? String(body.cloudUrl) : undefined,
+      })
+      return { ...result, ...listOutboxSummary(db.connection), engine: syncController.status() }
+    } catch (err: any) {
+      return reply.status(400).send({ error: 'CloudLinkError', message: err?.message || 'Failed to link cloud node.', statusCode: 400 })
+    }
+  })
+
+  // POST /api/sync/bootstrap
+  app.post('/api/sync/bootstrap', async (request, reply) => {
+    const guarded = enforceAuth(request, reply, auth, db, 'settings.manage', undefined, true)
+    if (!guarded) return
+    if (!syncController?.bootstrapWithLocalOwner) {
+      return reply.status(400).send({ error: 'SyncUnavailable', message: 'Cloud bootstrap is not attached.', statusCode: 400 })
+    }
+    const body = (request.body ?? {}) as { username?: string; password?: string; bootstrapAuthToken?: string; licenseReceipt?: string; installationId?: string; cloudUrl?: string }
+    try {
+      const result = await syncController.bootstrapWithLocalOwner({
+        username: String(body.username ?? ''),
+        password: String(body.password ?? ''),
+        bootstrapAuthToken: String(body.bootstrapAuthToken ?? ''),
+        licenseReceipt: String(body.licenseReceipt ?? ''),
+        installationId: String(body.installationId ?? ''),
+        cloudUrl: body.cloudUrl ? String(body.cloudUrl) : undefined,
+      })
+      return { ...result, ...listOutboxSummary(db.connection), engine: syncController.status() }
+    } catch (err: any) {
+      return reply.status(400).send({ error: 'CloudBootstrapError', message: err?.message || 'Failed to activate cloud sync.', statusCode: 400 })
+    }
   })
 }

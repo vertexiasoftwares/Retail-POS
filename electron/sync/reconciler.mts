@@ -443,6 +443,89 @@ export function reconcileCloudEvents(
             updatedUserIds.add(targetUserId)
           }
         }
+      } else if (evt.entityType === 'user') {
+        const targetUserId = String(p.localUserId || p.id || evt.entityId).trim()
+        const rawRole = String(p.role || 'Cashier').trim().toUpperCase()
+        const localRole =
+          rawRole === 'OWNER'
+            ? 'Owner'
+            : rawRole === 'MANAGER'
+              ? 'Manager'
+              : rawRole === 'INVENTORY'
+                ? 'Inventory'
+                : 'Cashier'
+        const name = String(p.name || p.fullName || 'Staff').trim()
+        const username = String(p.username || '').trim().toLowerCase()
+        const isActive = p.isActive === false ? 0 : 1
+        const allowedTabsJson = Array.isArray(p.allowedTabs) ? JSON.stringify(p.allowedTabs.map(String)) : null
+
+        const existingById = db
+          .prepare('SELECT id, role, is_active FROM users WHERE id = ?')
+          .get(targetUserId) as { id: string; role: string; is_active: number } | undefined
+
+        if (existingById) {
+          const localCred = db
+            .prepare('SELECT credential_version FROM user_credentials WHERE user_id = ?')
+            .get(targetUserId) as { credential_version: number } | undefined
+          const expectedVer = p.expectedSecurityVersion != null ? Number(p.expectedSecurityVersion) : null
+          const isDeactivating = isActive === 0 && Number(existingById.is_active) === 1
+
+          if (!isDeactivating && expectedVer !== null && localCred && Number(localCred.credential_version) !== expectedVer) {
+            conflictsCount += 1
+            recordConflict(db, {
+              entityType: 'user',
+              entityId: targetUserId,
+              cloudSeq: evt.cloudSeq,
+              conflictType: 'security_version_conflict',
+              localSummary: `credVer=${localCred.credential_version}`,
+              cloudSummary: `expectedVer=${expectedVer}`,
+              resolution: 'skipped_conflicting_user_update',
+              nowIso,
+            })
+          } else {
+            db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, allowed_tabs = COALESCE(?, allowed_tabs) WHERE id = ?').run(
+              name,
+              localRole,
+              isActive,
+              allowedTabsJson,
+              targetUserId,
+            )
+            if (isDeactivating) {
+              db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(nowIso, targetUserId)
+            }
+            updatedUserIds.add(targetUserId)
+          }
+        } else if (username) {
+          const collision = db
+            .prepare('SELECT user_id FROM user_credentials WHERE LOWER(username) = ?')
+            .get(username) as { user_id: string } | undefined
+          if (collision) {
+            conflictsCount += 1
+            recordConflict(db, {
+              entityType: 'user',
+              entityId: targetUserId,
+              cloudSeq: evt.cloudSeq,
+              conflictType: 'username_collision',
+              localSummary: `username=${username} owned by ${collision.user_id}`,
+              cloudSummary: `remoteUserId=${targetUserId}`,
+              resolution: 'preserved_existing_local_user',
+              nowIso,
+            })
+          } else {
+            const biz = db.prepare('SELECT id FROM businesses LIMIT 1').get() as { id: string } | undefined
+            const branch = db.prepare('SELECT id FROM branches WHERE is_active=1 LIMIT 1').get() as { id: string } | undefined
+            if (biz && branch) {
+              db.prepare(
+                'INSERT INTO users (id, business_id, name, role, is_active, allowed_tabs, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              ).run(targetUserId, biz.id, name, localRole, isActive, allowedTabsJson, nowIso)
+              db.prepare('INSERT OR IGNORE INTO user_branches (user_id, branch_id) VALUES (?, ?)').run(targetUserId, branch.id)
+              db.prepare(
+                `INSERT INTO user_credentials (user_id, username, password_hash, credential_version, must_change_password, failed_attempts, locked_until, updated_at)
+                 VALUES (?, ?, ?, 1, 1, 0, NULL, ?)`,
+              ).run(targetUserId, username, 'scrypt-v1$00000000000000000000000000000000$' + '0'.repeat(128), nowIso)
+            }
+          }
+        }
       }
 
       db.prepare('INSERT INTO processed_cloud_events (event_id, cloud_seq, entity_type, processed_at) VALUES (?, ?, ?, ?)').run(

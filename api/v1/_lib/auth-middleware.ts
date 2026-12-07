@@ -19,6 +19,7 @@ export async function requireCloudAuth(
     permission?: string
     requestedBusinessId?: string
     pool?: Pool
+    allowMustChangePassword?: boolean
   } = {},
 ): Promise<AuthenticatedPrincipal> {
   const authHeader = req.headers.authorization
@@ -53,5 +54,6 @@ export async function requireCloudAuth(
     token,
     options.permission,
     options.requestedBusinessId,
+    Boolean(options.allowMustChangePassword),
   )
 }

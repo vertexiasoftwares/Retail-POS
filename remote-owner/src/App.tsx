@@ -11,7 +11,7 @@ import {
 import { Layout } from './components/Layout'
 import { LoginScreen } from './screens/LoginScreen'
 import { DashboardScreen, type NavTarget } from './screens/DashboardScreen'
-import { SaleDetailScreen, SalesScreen } from './screens/SalesScreens'
+import { PosBillingScreen, SaleDetailScreen, SalesScreen } from './screens/SalesScreens'
 import { InventoryScreen, ProductsScreen } from './screens/CatalogScreens'
 import { CustomersScreen, ExpensesScreen, PurchasesScreen, SuppliersScreen } from './screens/PeopleLedgerScreens'
 import { CashShiftsScreen, CountersScreen, ReportsScreen, StaffScreen } from './screens/OperationsAdminScreens'
@@ -201,17 +201,22 @@ export function App() {
         onAuthenticated={next => {
           setSessionNotice(null)
           setSession(next)
-          setActiveTab('dashboard')
+          setActiveTab(next.mustChangePassword ? 'account' : next.permissions.includes('dashboard.read') ? 'dashboard' : 'pos')
         }}
       />
     )
   }
 
   const renderScreen = () => {
+    if (session.mustChangePassword) {
+      return <AccountSettingsScreen session={session} onLogout={handleLogout} />
+    }
     if (selectedSaleId && activeTab === 'sales') {
       return <SaleDetailScreen saleId={selectedSaleId} onBack={() => setSelectedSaleId(null)} />
     }
     switch (activeTab) {
+      case 'pos':
+        return <PosBillingScreen refreshTick={refreshTick} onSaleCompleted={saleId => { setSelectedSaleId(saleId); setActiveTab('sales') }} />
       case 'dashboard':
         return (
           <DashboardScreen

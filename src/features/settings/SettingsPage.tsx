@@ -28,6 +28,7 @@ type SettingsTab =
   | 'Cash & Shifts'
   | 'Security'
   | 'Backup'
+  | 'Cloud Sync'
   | 'Data Export'
 
 const TABS: { id: SettingsTab; icon: IconName; label: string }[] = [
@@ -38,6 +39,7 @@ const TABS: { id: SettingsTab; icon: IconName; label: string }[] = [
   { id: 'Cash & Shifts', icon: 'cash', label: 'Cash & Shifts' },
   { id: 'Security', icon: 'lock', label: 'Security' },
   { id: 'Backup', icon: 'shieldCheck', label: 'Backup & Restore' },
+  { id: 'Cloud Sync', icon: 'shieldCheck', label: 'Cloud Sync' },
   { id: 'Data Export', icon: 'download', label: 'Data Export' },
 ]
 
@@ -95,6 +97,125 @@ export default function SettingsPage(props: PageProps) {
   const [backupOwnerPassword, setBackupOwnerPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [allowDifferentInstallation, setAllowDifferentInstallation] = useState(false)
+
+  // Cloud Sync state
+  const [syncStatus, setSyncStatus] = useState<{
+    shopUuid: string
+    pendingCount: number
+    inFlightCount: number
+    ackedCount: number
+    failedPermanentCount: number
+    lastAckedAt: string | null
+    engine: {
+      enabled: boolean
+      running?: boolean
+      nodeId?: string
+      registered?: boolean
+      linked?: boolean
+      secureStorageAvailable?: boolean
+      cloudUrl?: string
+      defaultCloudUrl?: string
+      lastSuccessAt?: string | null
+      lastError?: string | null
+    }
+  } | null>(null)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [cloudUrlInput, setCloudUrlInput] = useState('https://vertexia-retail-pos-cloud.vercel.app')
+  const [cloudOwnerUsername, setCloudOwnerUsername] = useState('')
+  const [cloudOwnerPassword, setCloudOwnerPassword] = useState('')
+  const [bootstrapAuthToken, setBootstrapAuthToken] = useState('')
+
+  const refreshSyncStatus = useCallback(async () => {
+    if (window.vertexia?.sync?.getStatus) {
+      const next = await window.vertexia.sync.getStatus()
+      setSyncStatus(next)
+      if (next.engine?.cloudUrl) {
+        setCloudUrlInput(next.engine.cloudUrl)
+      } else if (next.engine?.defaultCloudUrl) {
+        setCloudUrlInput(next.engine.defaultCloudUrl)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab !== 'Cloud Sync') return
+    void refreshSyncStatus().catch(cause => setError(String((cause as Error).message ?? cause)))
+  }, [activeTab, refreshSyncStatus])
+
+  const handleSaveCloudUrl = async () => {
+    if (!window.vertexia?.sync?.setCloudUrl) return
+    setSyncBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await window.vertexia.sync.setCloudUrl(cloudUrlInput.trim())
+      await refreshSyncStatus()
+      setNotice('Cloud API URL saved.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleActivateCloud = async () => {
+    if (!window.vertexia?.sync?.bootstrapCloud) return
+    if (!cloudOwnerUsername.trim() || !cloudOwnerPassword || !bootstrapAuthToken.trim()) {
+      setError('Enter your local Owner username, password, and the one-time Bootstrap Authorization Token.')
+      return
+    }
+    setSyncBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await window.vertexia.sync.bootstrapCloud({
+        username: cloudOwnerUsername.trim(),
+        password: cloudOwnerPassword,
+        bootstrapAuthToken: bootstrapAuthToken.trim(),
+        cloudUrl: cloudUrlInput.trim() || undefined,
+      })
+      await refreshSyncStatus()
+      setNotice('Cloud Activation completed and Shop PC is now linked.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCloudOwnerPassword('')
+      setBootstrapAuthToken('')
+      setSyncBusy(false)
+    }
+  }
+
+  const handleTriggerSync = async () => {
+    if (!window.vertexia?.sync?.trigger) return
+    setSyncBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await window.vertexia.sync.trigger()
+      await refreshSyncStatus()
+      setNotice('Cloud sync cycle completed.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleRetryFailedSync = async () => {
+    if (!window.vertexia?.sync?.retryFailed) return
+    setSyncBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await window.vertexia.sync.retryFailed()
+      await refreshSyncStatus()
+      setNotice('Failed sync events queued for retry.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
 
   const isWebClient = Boolean(
     status?.remoteClient || status?.canRestore === false || typeof window === 'undefined' || !window.desktopApp
@@ -1249,6 +1370,205 @@ export default function SettingsPage(props: PageProps) {
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Cloud Sync ── */}
+          {activeTab === 'Cloud Sync' && (
+            <div>
+              <h2 style={{ fontSize: 20, fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>Cloud Sync</h2>
+              <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
+                Link this Shop PC to Vertexia Cloud for encrypted multi-branch sync and remote owner reporting.
+              </p>
+
+              <div style={cardStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ fontWeight: 700, fontSize: 15, color: '#0f172a' }}>Connection Status</span>
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        background: syncStatus?.engine?.linked ? '#dcfce7' : '#fef3c7',
+                        color: syncStatus?.engine?.linked ? '#166534' : '#92400e',
+                      }}
+                    >
+                      {syncStatus?.engine?.linked ? 'Linked' : 'Not Linked'}
+                    </span>
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: session?.mode === 'cloud_remote' ? '#ede9fe' : '#e0f2fe',
+                        color: session?.mode === 'cloud_remote' ? '#5b21b6' : '#0369a1',
+                      }}
+                    >
+                      {session?.mode === 'cloud_remote' ? 'Cloud Remote Mode' : 'Local Shop Mode'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      disabled={syncBusy || !syncStatus?.engine?.linked}
+                      onClick={() => void handleTriggerSync()}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px solid #2563eb',
+                        background: '#2563eb',
+                        color: '#ffffff',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: syncBusy || !syncStatus?.engine?.linked ? 'not-allowed' : 'pointer',
+                        opacity: syncBusy || !syncStatus?.engine?.linked ? 0.6 : 1,
+                      }}
+                    >
+                      Sync Now
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy || (syncStatus?.failedPermanentCount ?? 0) === 0}
+                      onClick={() => void handleRetryFailedSync()}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        color: '#0f172a',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: syncBusy || (syncStatus?.failedPermanentCount ?? 0) === 0 ? 'not-allowed' : 'pointer',
+                        opacity: syncBusy || (syncStatus?.failedPermanentCount ?? 0) === 0 ? 0.6 : 1,
+                      }}
+                    >
+                      Retry Failed ({syncStatus?.failedPermanentCount ?? 0})
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, fontSize: 13, color: '#334155' }}>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: 12 }}>Last Successful Sync</div>
+                    <div style={{ fontWeight: 600, marginTop: 2 }}>
+                      {syncStatus?.engine?.lastSuccessAt || syncStatus?.lastAckedAt || 'Never'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: 12 }}>Outbox Queue</div>
+                    <div style={{ fontWeight: 600, marginTop: 2 }}>
+                      Pending: {syncStatus?.pendingCount ?? 0} | Acked: {syncStatus?.ackedCount ?? 0}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: 12 }}>Credential Protection</div>
+                    <div style={{ fontWeight: 600, marginTop: 2 }}>
+                      {syncStatus?.engine?.secureStorageAvailable ? 'Windows DPAPI Active' : 'Unavailable'}
+                    </div>
+                  </div>
+                </div>
+
+                {syncStatus?.engine?.lastError && (
+                  <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 13 }}>
+                    Last sync error: {syncStatus.engine.lastError}
+                  </div>
+                )}
+              </div>
+
+              <div style={cardStyle}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Cloud API Endpoint</h3>
+                <label style={labelStyle}>
+                  Cloud API URL (HTTPS required in production)
+                  <input
+                    type="url"
+                    value={cloudUrlInput}
+                    onChange={e => setCloudUrlInput(e.target.value)}
+                    placeholder="https://vertexia-retail-pos-cloud.vercel.app"
+                    style={inputStyle}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={syncBusy}
+                  onClick={() => void handleSaveCloudUrl()}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 8,
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f172a',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: syncBusy ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Save Cloud URL
+                </button>
+              </div>
+
+              <div style={cardStyle}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
+                  {syncStatus?.engine?.linked ? 'Cloud Activation (Linked)' : 'Cloud Activation'}
+                </h3>
+                <p style={{ fontSize: 13, color: '#475569', marginBottom: 14 }}>
+                  {syncStatus?.engine?.linked
+                    ? 'This Shop PC is activated and linked using Windows DPAPI. Your local Owner username and password also work for Remote Owner login.'
+                    : 'Enter your existing local Owner username and password along with the one-time Bootstrap Authorization Token issued by Vertexia Support. Your local SQLite data, users, and Shop UUID are preserved.'}
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                  <label style={labelStyle}>
+                    Local Owner Username
+                    <input
+                      type="text"
+                      value={cloudOwnerUsername}
+                      onChange={e => setCloudOwnerUsername(e.target.value)}
+                      placeholder="e.g. owner"
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={labelStyle}>
+                    Local Owner Password
+                    <input
+                      type="password"
+                      value={cloudOwnerPassword}
+                      onChange={e => setCloudOwnerPassword(e.target.value)}
+                      placeholder="Enter existing local Owner password"
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
+                <label style={labelStyle}>
+                  Bootstrap Authorization Token (one-time, from Vertexia Support)
+                  <input
+                    type="password"
+                    value={bootstrapAuthToken}
+                    onChange={e => setBootstrapAuthToken(e.target.value)}
+                    placeholder="Paste one-time Vertexia Bootstrap Authorization Token"
+                    style={inputStyle}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={syncBusy}
+                  onClick={() => void handleActivateCloud()}
+                  style={{
+                    padding: '10px 18px',
+                    borderRadius: 8,
+                    border: 'none',
+                    background: '#0f172a',
+                    color: '#ffffff',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: syncBusy ? 'not-allowed' : 'pointer',
+                    opacity: syncBusy ? 0.65 : 1,
+                  }}
+                >
+                  {syncBusy ? 'Activating...' : syncStatus?.engine?.linked ? 'Re-activate Cloud Sync' : 'Activate Cloud Sync'}
+                </button>
               </div>
             </div>
           )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   cloudApi,
   type CashShiftRecord,
@@ -14,6 +14,8 @@ export function CashShiftsScreen({ refreshTick }: { refreshTick: number }) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [floatRs, setFloatRs] = useState('0')
+  const [closeRs, setCloseRs] = useState('0')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -38,6 +40,40 @@ export function CashShiftsScreen({ refreshTick }: { refreshTick: number }) {
     <div>
       <PageHeader title="Cash Shifts & Drawer Audits" subtitle={`${openShifts} open shift(s) • ${shifts.length} total synced`} />
       <ErrorBanner message={error} onRetry={load} />
+      <form
+        onSubmit={async (e: FormEvent) => {
+          e.preventDefault()
+          setError(null)
+          try {
+            await cloudApi.v1OpenShift({ openingFloatPaisa: Math.max(0, Math.round((Number(floatRs) || 0) * 100)) })
+            await load()
+          } catch (err) { setError(err instanceof Error ? err.message : 'Failed to open shift.') }
+        }}
+        className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5"
+      >
+        <input type="number" min={0} value={floatRs} onChange={e => setFloatRs(e.target.value)} placeholder="Opening Float (Rs)" className="w-40 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <button type="submit" className="rounded-xl bg-[#6d4aff] px-3.5 py-1.5 text-xs font-semibold text-white">Open Remote Shift</button>
+        {shifts.find(s => s.status === 'open') && (
+          <>
+            <input type="number" min={0} value={closeRs} onChange={e => setCloseRs(e.target.value)} placeholder="Closing Cash (Rs)" className="ml-auto w-36 rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+            <button
+              type="button"
+              onClick={async () => {
+                const open = shifts.find(s => s.status === 'open')
+                if (!open) return
+                setError(null)
+                try {
+                  await cloudApi.v1CloseShift({ shiftId: open.id, closingCashPaisa: Math.max(0, Math.round((Number(closeRs) || 0) * 100)) })
+                  await load()
+                } catch (err) { setError(err instanceof Error ? err.message : 'Failed to close shift.') }
+              }}
+              className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white"
+            >
+              Close Open Shift
+            </button>
+          </>
+        )}
+      </form>
 
       {!loading && shifts.length === 0 ? (
         <EmptyState title="No cash shifts synced yet" description="Opened and closed register shifts appear automatically after sync." />
@@ -121,6 +157,12 @@ export function StaffScreen({ refreshTick }: { refreshTick: number }) {
   const [staff, setStaff] = useState<StaffRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [tempResetNotice, setTempResetNotice] = useState<string | null>(null)
+  const [fullName, setFullName] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [role, setRole] = useState('CASHIER')
+  const [allowedTabsInput, setAllowedTabsInput] = useState('POS, Sales, Customers')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -142,10 +184,41 @@ export function StaffScreen({ refreshTick }: { refreshTick: number }) {
   return (
     <div>
       <PageHeader
-        title="Staff Directory & Access Status"
-        subtitle="Staff creation, role assignment, and staff PIN/password resets are managed securely on Main PC"
+        title="Staff Directory & Access Control"
+        subtitle="Create staff, assign roles & allowed tabs, issue 24h temporary password resets, or disable accounts"
       />
       <ErrorBanner message={error} onRetry={load} />
+      {tempResetNotice && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+          {tempResetNotice}
+        </div>
+      )}
+
+      <form
+        onSubmit={async (e: FormEvent) => {
+          e.preventDefault()
+          if (!fullName.trim() || !username.trim() || !password) return
+          setError(null)
+          try {
+            const allowedTabs = allowedTabsInput.split(',').map(s => s.trim()).filter(Boolean)
+            await cloudApi.v1CreateStaff({ fullName: fullName.trim(), username: username.trim(), password, role, allowedTabs })
+            setFullName(''); setUsername(''); setPassword('')
+            await load()
+          } catch (err) { setError(err instanceof Error ? err.message : 'Failed to create staff.') }
+        }}
+        className="mb-4 grid grid-cols-1 gap-2 rounded-2xl border border-[#dce6f4] bg-white p-3.5 sm:grid-cols-6"
+      >
+        <input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Full Name" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input value={username} onChange={e => setUsername(e.target.value)} placeholder="Username" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Initial Password" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <select value={role} onChange={e => setRole(e.target.value)} className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs">
+          <option value="CASHIER">CASHIER</option>
+          <option value="INVENTORY">INVENTORY</option>
+          <option value="MANAGER">MANAGER</option>
+        </select>
+        <input value={allowedTabsInput} onChange={e => setAllowedTabsInput(e.target.value)} placeholder="Allowed tabs (comma-sep)" className="rounded-xl border border-[#dce6f4] px-3 py-1.5 text-xs" />
+        <button type="submit" className="rounded-xl bg-[#6d4aff] px-3 py-1.5 text-xs font-semibold text-white">Create Staff</button>
+      </form>
 
       {!loading && staff.length === 0 ? (
         <EmptyState title="No staff profiles found" description="Staff members appear after initial credential sync." />
@@ -158,27 +231,60 @@ export function StaffScreen({ refreshTick }: { refreshTick: number }) {
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Username</th>
                   <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Cred Version</th>
+                  <th className="px-4 py-3">Sec Ver</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#edf2fa]">
-                {staff.map(u => (
+                {staff.map(u => {
+                  const active = Boolean(u.isActive)
+                  return (
                   <tr key={u.id}>
                     <td className="px-4 py-3 font-semibold text-[#10243f]">{u.name}</td>
                     <td className="px-4 py-3 font-mono text-xs text-[#55667d]">{u.username || '—'}</td>
                     <td className="px-4 py-3">
-                      <StatusBadge variant={u.role === 'Owner' ? 'accent' : 'neutral'} label={u.role} />
+                      <StatusBadge variant={u.role === 'OWNER' || u.role === 'Owner' ? 'accent' : 'neutral'} label={u.role} />
                     </td>
                     <td className="px-4 py-3 text-xs text-[#55667d]">
                       v{u.credentialVersion ?? 1}
                       {u.mustChangePassword ? ' (Must Change)' : ''}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge variant={u.isActive ? 'success' : 'danger'} label={u.isActive ? 'Active' : 'Disabled'} />
+                      <StatusBadge variant={active ? 'success' : 'danger'} label={active ? 'Active' : 'Disabled'} />
+                    </td>
+                    <td className="px-4 py-3 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null)
+                          try {
+                            const res = await cloudApi.v1ResetStaffPassword({ targetUserId: u.id, expectedSecurityVersion: u.credentialVersion ?? 1 }) as { temporaryPassword?: string; expiresAt?: string }
+                            setTempResetNotice(`One-time temporary password for ${u.username}: ${res.temporaryPassword} (expires ${res.expiresAt})`)
+                            await load()
+                          } catch (err) { setError(err instanceof Error ? err.message : 'Reset failed.') }
+                        }}
+                        className="rounded-lg border border-[#dce6f4] px-2.5 py-1 text-xs font-semibold text-[#6d4aff] hover:bg-[#6d4aff]/10"
+                      >
+                        Reset Temp Password
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null)
+                          try {
+                            await cloudApi.v1UpdateStaff({ targetUserId: u.id, isActive: !active, expectedSecurityVersion: u.credentialVersion ?? 1 })
+                            await load()
+                          } catch (err) { setError(err instanceof Error ? err.message : 'Update failed.') }
+                        }}
+                        className="rounded-lg border border-[#dce6f4] px-2.5 py-1 text-xs font-semibold text-[#10243f] hover:bg-slate-50"
+                      >
+                        {active ? 'Disable' : 'Enable'}
+                      </button>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

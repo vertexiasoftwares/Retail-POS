@@ -1270,10 +1270,14 @@ export default function StaffPage(props: PageProps) {
                 onSubmit={e => {
                   e.preventDefault()
                   void run(async () => {
-                    await window.vertexia!.auth.resetPassword(resettingUser.id, resetPassword)
+                    const res = await window.vertexia!.auth.resetPassword(resettingUser.id, resetPassword)
                     setResetPassword('')
                     setResettingUser(null)
-                    setMessage('Password reset successfully. The user must sign in with this temporary password.')
+                    if (res && typeof res === 'object' && res.temporaryPassword) {
+                      setMessage(`Password reset successfully. Share this 24-hour temporary password with the employee: ${res.temporaryPassword}`)
+                    } else {
+                      setMessage('Password reset successfully. The user must sign in with this temporary password.')
+                    }
                   })
                 }}
               >

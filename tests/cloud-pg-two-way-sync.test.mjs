@@ -4,8 +4,12 @@ import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import { VertexiaDatabase } from '../electron-dist/electron/database/database.mjs'
 import { AuthRepository } from '../electron-dist/electron/database/auth.mjs'
-import { HybridSyncEngine } from '../electron-dist/electron/sync/engine.mjs'
-import { getSyncStateValue } from '../electron-dist/electron/sync/outbox.mjs'
+import {
+  DEFAULT_CLOUD_API_URL,
+  HybridSyncEngine,
+  validateCloudApiUrl,
+} from '../electron-dist/electron/sync/engine.mjs'
+import { getShopUuid, getSyncStateValue } from '../electron-dist/electron/sync/outbox.mjs'
 import { registerBusinessOwner } from '../cloud-pg-dist/cloud-pg/auth/service.mjs'
 import { handleSyncAction } from '../cloud-pg-dist/api/v1/sync/[action].js'
 
@@ -451,4 +455,251 @@ test('V1 node credential storage is strictly fail-closed when secretStore is una
   assert.equal(plaintextCheckEngine.isConfigured(), false)
   assert.equal(plaintextCheckEngine.status().registered, false)
   assert.equal(getSyncStateValue(db.connection, 'cloud_node_secret', ''), '')
+})
+
+test('Priority 1: Cloud URL defaults, HTTPS validation, persistence, and Owner cloud linking', async t => {
+  const db = new VertexiaDatabase(':memory:')
+  t.after(() => db.close())
+  const auth = new AuthRepository(db.connection)
+  await auth.setup({
+    businessName: 'Cloud Link Mart',
+    branchName: 'Main Counter',
+    city: 'Lahore',
+    ownerName: 'Link Owner',
+    username: 'owner.link',
+    password: 'StrongPassword#2026',
+  })
+
+  // 1. Default cloud URL and validation rules
+  assert.equal(DEFAULT_CLOUD_API_URL, 'https://vertexia-retail-pos-cloud.vercel.app')
+  assert.equal(validateCloudApiUrl('https://vertexia-retail-pos-cloud.vercel.app/'), 'https://vertexia-retail-pos-cloud.vercel.app')
+  assert.equal(validateCloudApiUrl('http://localhost:3000/'), 'http://localhost:3000')
+  assert.equal(validateCloudApiUrl('http://127.0.0.1:4000'), 'http://127.0.0.1:4000')
+  assert.equal(validateCloudApiUrl('http://[::1]:3000/'), 'http://[::1]:3000')
+  assert.throws(() => validateCloudApiUrl('http://example.com'), /HTTPS/i)
+  assert.throws(() => validateCloudApiUrl('http://[::1].evil.com'), /HTTPS/i)
+  assert.throws(() => validateCloudApiUrl('not-a-url'), /valid Cloud API URL/i)
+
+  const secretStore = {
+    encrypt: p => `safeStorage:v1:${Buffer.from(p, 'utf8').toString('base64')}`,
+    decrypt: s => Buffer.from(s.slice('safeStorage:v1:'.length), 'base64').toString('utf8'),
+  }
+
+  const defaultEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+  })
+  assert.equal(defaultEngine.status().cloudUrl, DEFAULT_CLOUD_API_URL)
+  assert.equal(defaultEngine.status().linked, false)
+
+  // 2. Persistent cloud_url setting
+  defaultEngine.setCloudUrl('https://custom-cloud.vertexia.test/')
+  assert.equal(getSyncStateValue(db.connection, 'cloud_url', ''), 'https://custom-cloud.vertexia.test')
+  const reloadedEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+  })
+  assert.equal(reloadedEngine.status().cloudUrl, 'https://custom-cloud.vertexia.test')
+
+  // 3. Auth failure rejects cleanly
+  const authFailEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      async json() { return { error: 'Invalid credentials' } },
+      async text() { return 'Invalid credentials' },
+    }),
+  })
+  await assert.rejects(
+    () => authFailEngine.linkWithOwnerCredentials({ email: 'owner@shop.test', password: 'wrong' }),
+    /Cloud authentication failed/i,
+  )
+  assert.equal(authFailEngine.status().linked, false)
+
+  const localShopUuid = getShopUuid(db.connection)
+
+  // 4. Non-OWNER role is rejected before node registration
+  let registerCalledForNonOwner = false
+  const nonOwnerEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+    fetchImpl: async url => {
+      if (String(url).endsWith('/api/v1/auth/login')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              accessToken: 'cashier-jwt',
+              business: { id: 'biz-1', shopUuid: localShopUuid },
+              membership: { role: 'CASHIER', permissions: ['pos.sell'] },
+            }
+          },
+          async text() { return '' },
+        }
+      }
+      registerCalledForNonOwner = true
+      throw new Error('Should not register node for non-OWNER')
+    },
+  })
+  await assert.rejects(
+    () => nonOwnerEngine.linkWithOwnerCredentials({ email: 'cashier@shop.test', password: 'secret' }),
+    /Owner/i,
+  )
+  assert.equal(registerCalledForNonOwner, false)
+
+  // 4b. Mismatched cloud business.shopUuid is rejected before node registration
+  let registerCalledForWrongShop = false
+  const wrongShopEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+    fetchImpl: async url => {
+      if (String(url).endsWith('/api/v1/auth/login')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              accessToken: 'other-owner-jwt',
+              business: { id: 'biz-other', shopUuid: 'other-shop-uuid-999' },
+              membership: { role: 'OWNER', permissions: ['devices.manage'] },
+            }
+          },
+          async text() { return '' },
+        }
+      }
+      registerCalledForWrongShop = true
+      throw new Error('Should not register node for mismatched business')
+    },
+  })
+  await assert.rejects(
+    () => wrongShopEngine.linkWithOwnerCredentials({ email: 'other@shop.test', password: 'secret' }),
+    /does not match this shop PC/i,
+  )
+  assert.equal(registerCalledForWrongShop, false)
+
+  // 5. Missing DPAPI secretStore fails closed
+  const noSecretStoreEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { accessToken: 'owner-jwt', user: { role: 'OWNER' } } },
+      async text() { return '' },
+    }),
+  })
+  await assert.rejects(
+    () => noSecretStoreEngine.linkWithOwnerCredentials({ email: 'owner@shop.test', password: 'secret' }),
+    /secure/i,
+  )
+
+  // 6. Registration failure fails cleanly and does not mark linked
+  const regFailEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+    fetchImpl: async url => {
+      if (String(url).endsWith('/api/v1/auth/login')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              accessToken: 'owner-jwt',
+              business: { id: 'biz-1', shopUuid: localShopUuid },
+              membership: { role: 'OWNER', permissions: ['devices.manage'] },
+            }
+          },
+          async text() { return '' },
+        }
+      }
+      return {
+        ok: false,
+        status: 403,
+        async json() { return { error: 'Node registration denied' } },
+        async text() { return 'Node registration denied' },
+      }
+    },
+  })
+  await assert.rejects(
+    () => regFailEngine.linkWithOwnerCredentials({ email: 'owner@shop.test', password: 'secret' }),
+    /register|denied|403/i,
+  )
+  assert.equal(regFailEngine.status().linked, false)
+  assert.equal(getSyncStateValue(db.connection, 'cloud_node_secret', ''), '')
+
+  // 7. Successful Owner cloud linking persists encrypted node secret and clears owner token
+  const seenUrls = []
+  const successEngine = new HybridSyncEngine({
+    db: db.connection,
+    apiMode: 'v1',
+    secretStore,
+    fetchImpl: async (url, init) => {
+      const sUrl = String(url)
+      seenUrls.push(sUrl)
+      if (sUrl.endsWith('/api/v1/auth/login')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              accessToken: 'ephemeral-owner-jwt',
+              business: { id: 'biz-1', shopUuid: localShopUuid },
+              membership: { role: 'OWNER', permissions: ['devices.manage'] },
+            }
+          },
+          async text() { return '' },
+        }
+      }
+      if (sUrl.endsWith('/api/v1/sync/register-node')) {
+        assert.equal(init?.headers?.Authorization || init?.headers?.authorization, 'Bearer ephemeral-owner-jwt')
+        return {
+          ok: true,
+          status: 200,
+          async json() { return { nodeId: 'node-1', nodeSecret: 'node-secret-abc-123' } },
+          async text() { return '' },
+        }
+      }
+      if (sUrl.endsWith('/api/v1/sync/push')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() { return { ackedEventIds: [], rejected: [] } },
+          async text() { return '' },
+        }
+      }
+      if (sUrl.includes('/api/v1/sync/pull')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() { return { cursor: 0, hasMore: false, events: [] } },
+          async text() { return '' },
+        }
+      }
+      throw new Error(`Unexpected URL: ${sUrl}`)
+    },
+  })
+
+  const linkRes = await successEngine.linkWithOwnerCredentials({
+    email: 'owner@shop.test',
+    password: 'StrongPassword#2026',
+    cloudUrl: 'https://vertexia-retail-pos-cloud.vercel.app',
+  })
+  assert.equal(linkRes.ok, true)
+  assert.equal(linkRes.cloudUrl, 'https://vertexia-retail-pos-cloud.vercel.app')
+  assert.equal(successEngine.status().linked, true)
+  assert.equal(successEngine.status().cloudUrl, 'https://vertexia-retail-pos-cloud.vercel.app')
+  const storedSecret = getSyncStateValue(db.connection, 'cloud_node_secret', '')
+  assert.ok(storedSecret.startsWith('safeStorage:v1:'))
+  assert.ok(!storedSecret.includes('node-secret-abc-123'))
+  assert.ok(seenUrls.some(u => u.startsWith('https://vertexia-retail-pos-cloud.vercel.app/api/v1/auth/login')))
+  assert.ok(seenUrls.some(u => u.startsWith('https://vertexia-retail-pos-cloud.vercel.app/api/v1/sync/register-node')))
 })

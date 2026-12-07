@@ -11,7 +11,7 @@ import {
 } from './crypto.mjs'
 import { clearRateLimit, consumeRateLimit } from './rate-limit.mjs'
 
-export type CloudRole = 'OWNER' | 'MANAGER' | 'CASHIER' | 'STAFF'
+export type CloudRole = 'OWNER' | 'MANAGER' | 'CASHIER' | 'INVENTORY' | 'STAFF'
 export type DeviceType = 'desktop_pos' | 'web_browser' | 'android_app'
 
 const ACCESS_TTL_SECONDS = 15 * 60 // 15 minutes
@@ -638,6 +638,7 @@ export async function authenticateAccessToken(
   accessToken: string,
   requiredPermission?: string,
   requestedBusinessId?: string,
+  allowMustChangePassword = false,
 ): Promise<AuthenticatedPrincipal> {
   let claims
   try {
@@ -668,13 +669,15 @@ export async function authenticateAccessToken(
     custom_permissions: unknown
     membership_active: boolean
     credential_version: number
+    must_change_password?: boolean
   }>(
     `SELECT
        u.id AS user_id, u.email, u.full_name, u.is_active AS user_active,
        b.id AS business_id, b.shop_uuid, b.name AS business_name, b.is_active AS business_active,
        s.id AS session_id, s.revoked_at AS session_revoked, s.expires_at AS session_expires,
        d.id AS device_id, d.is_revoked AS device_revoked,
-       m.role_code, m.custom_permissions, m.is_active AS membership_active, m.credential_version
+       m.role_code, m.custom_permissions, m.is_active AS membership_active, m.credential_version,
+       COALESCE(m.must_change_password, FALSE) AS must_change_password
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      JOIN businesses b ON b.id = s.business_id
@@ -697,6 +700,9 @@ export async function authenticateAccessToken(
   }
   if (Number(row.credential_version) !== Number(claims.cv)) {
     throw new AuthError(401, 'SessionInvalidated', 'Credentials changed. Sign in again.')
+  }
+  if (Boolean(row.must_change_password) && !allowMustChangePassword) {
+    throw new AuthError(403, 'MustChangePassword', 'Temporary password must be changed before accessing this resource.')
   }
 
   const permissions = await loadPermissionsForMembership(pool, row.role_code, row.custom_permissions)

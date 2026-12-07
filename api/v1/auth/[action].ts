@@ -1,5 +1,15 @@
 import type { Pool } from 'pg'
 import {
+  completeShopBootstrap,
+  issueBootstrapChallenge,
+} from '../../../cloud-pg/auth/bootstrap.mjs'
+import {
+  changeOwnPassword,
+  loginWithShopUsername,
+  resetStaffTempPassword,
+  updateStaffMembership,
+} from '../../../cloud-pg/auth/unified.mjs'
+import {
   AuthError,
   listDevices,
   listUserSessions,
@@ -75,19 +85,97 @@ export async function handleAuthAction(
       return
     }
 
+    if (action === 'bootstrap-challenge' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const challenge = await issueBootstrapChallenge(pool, body)
+      sendJson(res, 200, challenge)
+      return
+    }
+
+    if (action === 'bootstrap-shop' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const result = await completeShopBootstrap(pool, body)
+      sendJson(res, 201, result)
+      return
+    }
+
     if (action === 'login' && method === 'POST') {
       const body = await readJsonBody(req)
-      const result = await loginWithEmailPassword(pool, {
-        ...body,
-        ipAddress: getClientIp(req),
-        userAgent: getUserAgent(req),
-      })
+      const isUsernameLogin = Boolean(body.username)
+      const result = isUsernameLogin
+        ? await loginWithShopUsername(pool, {
+            ...body,
+            ipAddress: getClientIp(req),
+            userAgent: getUserAgent(req),
+          })
+        : await loginWithEmailPassword(pool, {
+            ...body,
+            ipAddress: getClientIp(req),
+            userAgent: getUserAgent(req),
+          })
       const useCookies = body.clientType !== 'mobile'
       const csrfToken = useCookies ? setAuthCookies(res, result.accessToken, result.refreshToken) : undefined
       sendJson(res, 200, {
         ...result,
         ...(useCookies ? { refreshToken: undefined, csrfToken } : {}),
       })
+      return
+    }
+
+    if (action === 'me' && method === 'GET') {
+      const principal = await requireCloudAuth(req, { pool, allowMustChangePassword: true })
+      const mRes = await pool.query<{
+        username: string | null
+        allowed_tabs: unknown
+        must_change_password: boolean
+        security_version: number
+      }>(
+        `SELECT username, allowed_tabs, COALESCE(must_change_password, FALSE) AS must_change_password,
+                COALESCE(security_version, credential_version) AS security_version
+         FROM business_memberships
+         WHERE business_id = $1 AND user_id = $2 LIMIT 1`,
+        [principal.businessId, principal.userId],
+      )
+      const meta = mRes.rows[0]
+      sendJson(res, 200, {
+        session: {
+          userId: principal.userId,
+          shopUuid: principal.shopUuid,
+          branchId: 'branch-main',
+          shopName: principal.businessName,
+          username: meta?.username || principal.email || principal.fullName,
+          name: principal.fullName,
+          role: principal.role,
+          permissions: principal.permissions,
+          allowedTabs: Array.isArray(meta?.allowed_tabs) ? meta.allowed_tabs.map(String) : undefined,
+          mustChangePassword: Boolean(meta?.must_change_password),
+          credentialVersion: Number(meta?.security_version ?? principal.credentialVersion),
+        },
+      })
+      return
+    }
+
+    if (action === 'change-password' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { pool, allowMustChangePassword: true })
+      const body = await readJsonBody(req)
+      const result = await changeOwnPassword(pool, principal, body)
+      sendJson(res, 200, result)
+      return
+    }
+
+    if (action === 'staff-reset-password' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { permission: 'users.manage', pool })
+      const body = await readJsonBody(req)
+      const result = await resetStaffTempPassword(pool, principal, body)
+      sendJson(res, 200, result)
+      return
+    }
+
+    if (action === 'staff-update' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { permission: 'users.manage', pool })
+      const body = await readJsonBody(req)
+      const result = await updateStaffMembership(pool, principal, body)
+      sendJson(res, 200, result)
       return
     }
 

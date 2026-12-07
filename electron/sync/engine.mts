@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { SyncController } from '../../server/routes/sync.mjs'
 import type { RealtimeSyncServer } from '../../server/websocket.mjs'
@@ -14,6 +14,27 @@ import {
   setSyncStateValue,
 } from './outbox.mjs'
 import { reconcileCloudEvents, type CloudPullEvent } from './reconciler.mjs'
+
+export const DEFAULT_CLOUD_API_URL = 'https://vertexia-retail-pos-cloud.vercel.app'
+
+export function validateCloudApiUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '')
+  if (!trimmed) {
+    throw new Error('Cloud API URL is required.')
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error('Enter a valid Cloud API URL (e.g. https://vertexia-retail-pos-cloud.vercel.app).')
+  }
+  const host = parsed.hostname.toLowerCase()
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  if (parsed.protocol !== 'https:' && !(isLocalHost && parsed.protocol === 'http:')) {
+    throw new Error('Cloud API URL must use HTTPS in production.')
+  }
+  return parsed.toString().replace(/\/+$/, '')
+}
 
 export interface NodeSecretStore {
   encrypt: (plaintext: string) => string
@@ -32,13 +53,14 @@ export interface HybridSyncOptions {
   apiMode?: 'v1' | 'legacy'
   realtime?: RealtimeSyncServer
   onUsersReconciled?: (userIds: string[]) => void
+  verifyLocalOwner?: (username: string, password: string) => Promise<{ userId: string; fullName: string; username: string }>
   fetchImpl?: typeof fetch
   now?: () => Date
 }
 
 export class HybridSyncEngine implements SyncController {
   private readonly db: DatabaseSync
-  private readonly cloudUrl: string
+  private cloudUrl: string
   private hmacSecret: string
   private ownerAccessToken: string
   private readonly secretStore?: NodeSecretStore
@@ -48,6 +70,7 @@ export class HybridSyncEngine implements SyncController {
   private readonly apiMode: 'v1' | 'legacy'
   private readonly realtime?: RealtimeSyncServer
   private readonly onUsersReconciled?: (userIds: string[]) => void
+  private readonly verifyLocalOwner?: (username: string, password: string) => Promise<{ userId: string; fullName: string; username: string }>
   private readonly fetchImpl: typeof fetch
   private readonly now: () => Date
 
@@ -60,14 +83,17 @@ export class HybridSyncEngine implements SyncController {
 
   constructor(options: HybridSyncOptions) {
     this.db = options.db
-    this.cloudUrl = (options.cloudUrl || process.env.VERTEXIA_CLOUD_URL || '').replace(/\/+$/, '')
+    this.apiMode = options.apiMode ?? (process.env.VERTEXIA_CLOUD_API_MODE === 'v1' ? 'v1' : 'legacy')
+    const persistedUrl = getSyncStateValue(this.db, 'cloud_url', '')
+    const envUrl = this.apiMode === 'legacy' ? process.env.VERTEXIA_CLOUD_URL : undefined
+    const rawUrl = options.cloudUrl || persistedUrl || envUrl || (this.apiMode === 'v1' ? DEFAULT_CLOUD_API_URL : '')
+    this.cloudUrl = rawUrl ? rawUrl.replace(/\/+$/, '') : ''
     this.hmacSecret = options.hmacSecret || ''
     this.ownerAccessToken = options.ownerAccessToken || ''
     this.secretStore = options.secretStore
     this.nodeId = options.nodeId || this.resolveNodeId()
     this.appVersion = options.appVersion || '1.0.0'
     this.intervalMs = Math.max(1_000, options.intervalMs ?? 5_000)
-    this.apiMode = options.apiMode ?? (process.env.VERTEXIA_CLOUD_API_MODE === 'v1' ? 'v1' : 'legacy')
     if (!this.hmacSecret) {
       if (this.apiMode === 'v1') {
         const stored = getSyncStateValue(this.db, 'cloud_node_secret', '')
@@ -97,6 +123,7 @@ export class HybridSyncEngine implements SyncController {
     }
     this.realtime = options.realtime
     this.onUsersReconciled = options.onUsersReconciled
+    this.verifyLocalOwner = options.verifyLocalOwner
     this.fetchImpl = options.fetchImpl ?? fetch
     this.now = options.now ?? (() => new Date())
   }
@@ -117,6 +144,296 @@ export class HybridSyncEngine implements SyncController {
 
   setOwnerAccessToken(token: string): void {
     this.ownerAccessToken = token.trim()
+  }
+
+  setCloudUrl(rawUrl: string): string {
+    const validated = validateCloudApiUrl(rawUrl)
+    this.cloudUrl = validated
+    setSyncStateValue(this.db, 'cloud_url', validated, this.now().toISOString())
+    return validated
+  }
+
+  getOrCreateDeviceKeypair(): { publicKeyPem: string; privateKeyPem: string; fingerprint: string } {
+    if (!this.secretStore) {
+      throw new Error('OS-backed secure credential storage (safeStorage) is unavailable. Cannot manage device keypair.')
+    }
+    const stored = getSyncStateValue(this.db, 'cloud_device_keypair', '')
+    if (stored) {
+      if (!stored.startsWith('safeStorage:v1:')) {
+        this.db.prepare("DELETE FROM sync_state WHERE key = 'cloud_device_keypair'").run()
+      } else {
+        const parsed = JSON.parse(this.secretStore.decrypt(stored)) as { publicKeyPem: string; privateKeyPem: string }
+        const spki = createPublicKey(parsed.publicKeyPem).export({ type: 'spki', format: 'der' })
+        return {
+          publicKeyPem: parsed.publicKeyPem,
+          privateKeyPem: parsed.privateKeyPem,
+          fingerprint: createHash('sha256').update(spki).digest('hex'),
+        }
+      }
+    }
+    const kp = generateKeyPairSync('ed25519')
+    const publicKeyPem = kp.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const privateKeyPem = kp.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    const encrypted = this.secretStore.encrypt(JSON.stringify({ publicKeyPem, privateKeyPem }))
+    if (!encrypted || !encrypted.startsWith('safeStorage:v1:')) {
+      throw new Error('Failed to encrypt device keypair via safeStorage.')
+    }
+    setSyncStateValue(this.db, 'cloud_device_keypair', encrypted, this.now().toISOString())
+    const spki = createPublicKey(publicKeyPem).export({ type: 'spki', format: 'der' })
+    return {
+      publicKeyPem,
+      privateKeyPem,
+      fingerprint: createHash('sha256').update(spki).digest('hex'),
+    }
+  }
+
+  async bootstrapWithLocalOwner(input: {
+    username: string
+    password: string
+    bootstrapAuthToken: string
+    licenseReceipt: string
+    installationId: string
+    cloudUrl?: string
+  }): Promise<{ ok: true; shopUuid: string; nodeId: string; cloudUrl: string; provisionedStaff: Record<string, unknown> }> {
+    if (this.apiMode !== 'v1') {
+      throw new Error('Trusted bootstrap is only supported in V1 mode.')
+    }
+    if (!this.secretStore) {
+      throw new Error('OS-backed secure credential storage (safeStorage) is unavailable. Cannot bootstrap POS node.')
+    }
+    if (!this.verifyLocalOwner) {
+      throw new Error('Local Owner verification handler is not configured.')
+    }
+
+    const targetUrl = input.cloudUrl ? this.setCloudUrl(input.cloudUrl) : validateCloudApiUrl(this.cloudUrl)
+    this.cloudUrl = targetUrl
+
+    let password = String(input.password || '')
+    try {
+      const owner = await this.verifyLocalOwner(input.username, password)
+      const shopUuid = getShopUuid(this.db)
+      const idempotencyKey = randomUUID()
+      const keypair = this.getOrCreateDeviceKeypair()
+
+      const chRes = await this.fetchImpl(`${this.cloudUrl}/api/v1/auth/bootstrap-challenge`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          shopUuid,
+          nodeId: this.nodeId,
+          installationId: input.installationId,
+          idempotencyKey,
+          devicePublicKeyPem: keypair.publicKeyPem,
+          licenseReceipt: input.licenseReceipt,
+          bootstrapAuthToken: input.bootstrapAuthToken,
+          ownerUsername: owner.username,
+        }),
+      })
+      if (!chRes.ok) {
+        let msg = `Bootstrap challenge failed (HTTP ${chRes.status}).`
+        try {
+          const err = (await chRes.json()) as { message?: string }
+          if (err?.message) msg = err.message
+        } catch {}
+        throw new Error(msg)
+      }
+      const chJson = (await chRes.json()) as { challengeId: string; nonce: string }
+      const canonical = `v1:bootstrap:${chJson.challengeId}:${chJson.nonce}:${shopUuid.toLowerCase()}:${this.nodeId}:${owner.username.toLowerCase()}:${idempotencyKey}`
+      const signature = sign(null, Buffer.from(canonical, 'utf8'), keypair.privateKeyPem).toString('base64url')
+
+      const biz = this.db.prepare('SELECT name FROM businesses ORDER BY created_at LIMIT 1').get() as { name?: string } | undefined
+      const branch = this.db.prepare('SELECT city FROM branches WHERE is_active=1 ORDER BY created_at LIMIT 1').get() as { city?: string } | undefined
+
+      const bootRes = await this.fetchImpl(`${this.cloudUrl}/api/v1/auth/bootstrap-shop`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: chJson.challengeId,
+          nonce: chJson.nonce,
+          signature,
+          idempotencyKey,
+          shopUuid,
+          nodeId: this.nodeId,
+          installationId: input.installationId,
+          devicePublicKeyPem: keypair.publicKeyPem,
+          deviceName: 'Shop Main PC',
+          appVersion: this.appVersion,
+          platform: process.platform,
+          licenseReceipt: input.licenseReceipt,
+          bootstrapAuthToken: input.bootstrapAuthToken,
+          business: {
+            name: biz?.name || 'Vertexia Retail POS',
+            city: branch?.city || '',
+          },
+          owner: {
+            localUserId: owner.userId,
+            fullName: owner.fullName,
+            username: owner.username,
+            password,
+          },
+        }),
+      })
+      if (!bootRes.ok) {
+        let msg = `Cloud bootstrap failed (HTTP ${bootRes.status}).`
+        try {
+          const err = (await bootRes.json()) as { message?: string }
+          if (err?.message) msg = err.message
+        } catch {}
+        throw new Error(msg)
+      }
+      const bootJson = (await bootRes.json()) as { nodeSecret?: string }
+      if (!bootJson.nodeSecret) {
+        throw new Error('Bootstrap response missing per-node secret.')
+      }
+      const encrypted = this.secretStore.encrypt(bootJson.nodeSecret)
+      if (!encrypted || !encrypted.startsWith('safeStorage:v1:') || encrypted === bootJson.nodeSecret) {
+        throw new Error('Secure credential encryption returned an invalid payload.')
+      }
+      setSyncStateValue(this.db, 'cloud_node_secret', encrypted, this.now().toISOString())
+      this.hmacSecret = bootJson.nodeSecret
+      this.registered = true
+
+      const provisionedStaff = await this.provisionLocalStaff()
+      return {
+        ok: true,
+        shopUuid,
+        nodeId: this.nodeId,
+        cloudUrl: this.cloudUrl,
+        provisionedStaff,
+      }
+    } finally {
+      password = ''
+    }
+  }
+
+  async provisionLocalStaff(): Promise<Record<string, unknown>> {
+    if (!this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) {
+      return { ok: false, skipped: true }
+    }
+    const shopUuid = getShopUuid(this.db)
+    const rows = this.db
+      .prepare(
+        `SELECT u.id AS user_id, u.name, u.role, u.is_active, u.allowed_tabs,
+                c.username, c.password_hash, c.must_change_password
+         FROM users u
+         JOIN user_credentials c ON c.user_id = u.id
+         WHERE LOWER(u.role) <> 'owner'`,
+      )
+      .all() as Array<Record<string, unknown>>
+
+    if (!rows.length) {
+      return { ok: true, provisionedCount: 0, conflicts: [] }
+    }
+
+    const usersPayload = rows.map(r => {
+      let allowedTabs: string[] | undefined
+      if (typeof r.allowed_tabs === 'string' && r.allowed_tabs.trim()) {
+        try {
+          const parsed = JSON.parse(r.allowed_tabs)
+          if (Array.isArray(parsed)) allowedTabs = parsed.map(String)
+        } catch {}
+      }
+      return {
+        localUserId: String(r.user_id),
+        username: String(r.username),
+        fullName: String(r.name),
+        role: String(r.role).toUpperCase(),
+        isActive: Number(r.is_active) === 1,
+        allowedTabs,
+        mustChangePassword: Number(r.must_change_password) === 1,
+        passwordHash: String(r.password_hash),
+      }
+    })
+
+    const rawBody = JSON.stringify({ users: usersPayload })
+    const res = await this.fetchImpl(`${this.cloudUrl}/api/v1/sync/provision-users`, {
+      method: 'POST',
+      headers: this.signHeaders(shopUuid, rawBody),
+      body: rawBody,
+    })
+    if (!res.ok) {
+      throw new Error(`Staff provisioning failed with HTTP ${res.status}`)
+    }
+    return (await res.json()) as Record<string, unknown>
+  }
+
+  async linkWithOwnerCredentials(input: {
+    email: string
+    password: string
+    cloudUrl?: string
+  }): Promise<{ ok: true; shopUuid: string; nodeId: string; cloudUrl: string; syncResult: Record<string, unknown> }> {
+    if (this.apiMode !== 'v1') {
+      throw new Error('Owner cloud linking is only supported in V1 mode.')
+    }
+    if (!this.secretStore) {
+      throw new Error('OS-backed secure credential storage (safeStorage) is unavailable. Cannot link POS node.')
+    }
+    const targetUrl = input.cloudUrl ? this.setCloudUrl(input.cloudUrl) : validateCloudApiUrl(this.cloudUrl)
+    this.cloudUrl = targetUrl
+
+    const email = String(input.email || '').trim().toLowerCase()
+    const password = String(input.password || '')
+    if (!email || !password) {
+      throw new Error('Owner cloud email and password are required.')
+    }
+
+    const loginRes = await this.fetchImpl(`${this.cloudUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password,
+        clientType: 'mobile',
+        deviceType: 'desktop_pos',
+        deviceName: 'Shop Main PC',
+      }),
+    })
+
+    if (!loginRes.ok) {
+      let msg = `Cloud authentication failed (HTTP ${loginRes.status}).`
+      try {
+        const errJson = (await loginRes.json()) as { message?: string }
+        if (errJson?.message) msg = errJson.message
+      } catch {}
+      throw new Error(msg)
+    }
+
+    const loginJson = (await loginRes.json()) as {
+      accessToken?: string
+      business?: { id?: string; shopUuid?: string }
+      membership?: { role?: string; permissions?: string[] }
+    }
+    if (!loginJson.accessToken) {
+      throw new Error('Cloud login response did not include an access token.')
+    }
+    if (loginJson.membership?.role !== 'OWNER') {
+      throw new Error('Only the business Owner account can link this shop PC.')
+    }
+    const localShopUuid = getShopUuid(this.db)
+    const cloudShopUuid = String(loginJson.business?.shopUuid || '').trim()
+    if (!cloudShopUuid) {
+      throw new Error('Cloud login response did not include a business shop identifier.')
+    }
+    if (cloudShopUuid.toLowerCase() !== localShopUuid.toLowerCase()) {
+      throw new Error('Authenticated cloud business does not match this shop PC.')
+    }
+
+    this.setOwnerAccessToken(loginJson.accessToken)
+    this.registered = false
+    try {
+      await this.ensureRegistered()
+    } finally {
+      this.ownerAccessToken = ''
+    }
+
+    const syncResult = await this.triggerNow()
+    return {
+      ok: true,
+      shopUuid: getShopUuid(this.db),
+      nodeId: this.nodeId,
+      cloudUrl: this.cloudUrl,
+      syncResult,
+    }
   }
 
   start(): void {
@@ -146,7 +463,10 @@ export class HybridSyncEngine implements SyncController {
       running: this.running,
       nodeId: this.nodeId,
       registered: this.registered,
-      cloudUrl: this.cloudUrl ? 'configured' : 'unconfigured',
+      linked: Boolean(this.hmacSecret),
+      secureStorageAvailable: Boolean(this.secretStore),
+      cloudUrl: this.cloudUrl || DEFAULT_CLOUD_API_URL,
+      defaultCloudUrl: DEFAULT_CLOUD_API_URL,
       lastSuccessAt: this.lastSuccessAt,
       lastError: this.lastError,
     }
@@ -278,6 +598,87 @@ export class HybridSyncEngine implements SyncController {
     }
   }
 
+  async syncRemoteStaffCredentials(): Promise<{ updatedCount: number; conflictsCount: number }> {
+    if (!this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) {
+      return { updatedCount: 0, conflictsCount: 0 }
+    }
+    const shopUuid = getShopUuid(this.db)
+    const rawBody = JSON.stringify({ nodeId: this.nodeId })
+    const res = await this.fetchImpl(`${this.cloudUrl}/api/v1/sync/pull-credentials`, {
+      method: 'POST',
+      headers: this.signHeaders(shopUuid, rawBody),
+      body: rawBody,
+    })
+    if (!res.ok) {
+      throw new Error(`Credential pull failed with HTTP ${res.status}`)
+    }
+    const json = (await res.json()) as {
+      credentials?: Array<{
+        localUserId: string
+        username: string
+        fullName: string
+        role: string
+        isActive: boolean
+        mustChangePassword: boolean
+        securityVersion: number
+        allowedTabs?: string[]
+        passwordHash: string
+      }>
+    }
+    const creds = Array.isArray(json.credentials) ? json.credentials : []
+    const nowIso = this.now().toISOString()
+    const placeholderPrefix = 'scrypt-v1$00000000000000000000000000000000$'
+    let updatedCount = 0
+    let conflictsCount = 0
+    const changedUsers: string[] = []
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const c of creds) {
+        if (!/^scrypt-v1\$[a-f0-9]{32}\$[a-f0-9]{128}$/.test(String(c.passwordHash || ''))) continue
+        const localUser = this.db
+          .prepare('SELECT id, role FROM users WHERE id = ?')
+          .get(c.localUserId) as { id: string; role: string } | undefined
+        if (!localUser || localUser.role.toLowerCase() === 'owner') continue
+
+        const localCred = this.db
+          .prepare('SELECT password_hash, credential_version FROM user_credentials WHERE user_id = ?')
+          .get(c.localUserId) as { password_hash: string; credential_version: number } | undefined
+        if (!localCred) continue
+
+        const isPlaceholder = localCred.password_hash.startsWith(placeholderPrefix)
+        const remoteVer = Number(c.securityVersion ?? 1)
+        const localVer = Number(localCred.credential_version ?? 1)
+
+        if (!isPlaceholder && remoteVer < localVer) {
+          conflictsCount += 1
+          continue
+        }
+        if (isPlaceholder || remoteVer > localVer) {
+          this.db
+            .prepare(
+              `UPDATE user_credentials
+               SET password_hash = ?, credential_version = ?, must_change_password = ?, failed_attempts = 0, locked_until = NULL, updated_at = ?
+               WHERE user_id = ?`,
+            )
+            .run(c.passwordHash, remoteVer, c.mustChangePassword ? 1 : 0, nowIso, c.localUserId)
+          this.db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(nowIso, c.localUserId)
+          changedUsers.push(c.localUserId)
+          updatedCount += 1
+        }
+      }
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+
+    if (changedUsers.length) {
+      this.onUsersReconciled?.(changedUsers)
+    }
+    return { updatedCount, conflictsCount }
+  }
+
   async triggerNow(): Promise<Record<string, unknown>> {
     if (!this.isConfigured()) {
       return { synced: false, reason: 'Cloud sync is not configured.' }
@@ -343,6 +744,8 @@ export class HybridSyncEngine implements SyncController {
           }
           if (this.apiMode === 'legacy' && batch.some(b => b.entityType === 'user')) {
             await this.syncCredentials()
+          } else if (this.apiMode === 'v1' && batch.some(b => b.entityType === 'user')) {
+            await this.provisionLocalStaff()
           }
         } catch (err: any) {
           markOutboxFailed(this.db, eventIds, err?.message || 'Push transport error', now.getTime())
@@ -385,6 +788,9 @@ export class HybridSyncEngine implements SyncController {
 
         if (reconciled.updatedUserIds.length) {
           this.onUsersReconciled?.(reconciled.updatedUserIds)
+        }
+        if (this.apiMode === 'v1' && events.some(e => e.entityType === 'user' || e.entityType === 'user_credential')) {
+          await this.syncRemoteStaffCredentials()
         }
 
         if (reconciled.updatedProductIds.length && this.realtime) {

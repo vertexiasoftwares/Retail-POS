@@ -1147,3 +1147,223 @@ export async function getSyncStatus(pool: Pool, businessId: string) {
     counts: countsRes.rows[0] ?? { sales_count: 0, products_count: 0, events_count: 0 },
   }
 }
+
+export interface ProvisionStaffInput {
+  localUserId: string
+  username: string
+  fullName: string
+  role: string
+  isActive: boolean
+  allowedTabs?: string[]
+  mustChangePassword?: boolean
+  expectedSecurityVersion?: number
+  passwordHash?: string
+}
+
+const SCRYPT_FORMAT_RE = /^scrypt-v1\$[a-f0-9]{32}\$[a-f0-9]{128}$/
+const USERNAME_FORMAT_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/
+
+export async function provisionStaffUsers(
+  pool: Pool,
+  nodeCtx: { businessId: string; nodeId: string },
+  users: ProvisionStaffInput[],
+): Promise<{
+  ok: true
+  provisionedCount: number
+  conflicts: Array<{ localUserId: string; reason: string }>
+}> {
+  if (!Array.isArray(users)) {
+    throw new AuthError(400, 'ValidationError', 'users array is required.')
+  }
+  if (users.length > 200) {
+    throw new AuthError(400, 'BatchTooLarge', 'Maximum 200 staff records per batch.')
+  }
+
+  const conflicts: Array<{ localUserId: string; reason: string }> = []
+  let provisionedCount = 0
+
+  await withPgTransaction(async client => {
+    for (const u of users) {
+      const localUserId = String(u.localUserId || '').trim()
+      const username = String(u.username || '').trim().toLowerCase()
+      const fullName = String(u.fullName || '').trim().slice(0, 100)
+      const role = String(u.role || '').trim().toUpperCase()
+      if (!localUserId || !USERNAME_FORMAT_RE.test(username) || !fullName) {
+        conflicts.push({ localUserId: localUserId || 'unknown', reason: 'Invalid localUserId, username, or fullName.' })
+        continue
+      }
+      if (role === 'OWNER') {
+        throw new AuthError(403, 'OwnerElevationForbidden', 'Linked POS nodes cannot provision or modify OWNER credentials.')
+      }
+      if (role !== 'MANAGER' && role !== 'CASHIER' && role !== 'INVENTORY' && role !== 'STAFF') {
+        conflicts.push({ localUserId, reason: `Unsupported role '${role}'.` })
+        continue
+      }
+      if (u.passwordHash !== undefined && !SCRYPT_FORMAT_RE.test(u.passwordHash)) {
+        conflicts.push({ localUserId, reason: 'Invalid scrypt-v1 passwordHash format.' })
+        continue
+      }
+
+      const existing = await client.query<{
+        user_id: string
+        role_code: string
+        is_active: boolean
+        security_version: number
+      }>(
+        `SELECT user_id, role_code, is_active, COALESCE(security_version, credential_version) AS security_version
+         FROM business_memberships
+         WHERE business_id = $1 AND (local_user_id = $2 OR LOWER(username) = $3)
+         FOR UPDATE`,
+        [nodeCtx.businessId, localUserId, username],
+      )
+
+      const row = existing.rows[0]
+      if (row) {
+        if (row.role_code === 'OWNER') {
+          throw new AuthError(403, 'OwnerElevationForbidden', 'Linked POS nodes cannot modify an existing OWNER account.')
+        }
+        if (role === 'MANAGER' && row.role_code !== 'MANAGER') {
+          throw new AuthError(403, 'ManagerElevationForbidden', 'Linked POS nodes cannot elevate a staff member to MANAGER without Owner authorization.')
+        }
+        const isDeactivating = u.isActive === false && row.is_active === true
+        if (!isDeactivating && u.expectedSecurityVersion != null && Number(u.expectedSecurityVersion) !== Number(row.security_version)) {
+          conflicts.push({ localUserId, reason: 'SecurityVersionConflict' })
+          continue
+        }
+
+        await client.query(
+          `UPDATE users
+           SET full_name = $1,
+               is_active = $2,
+               password_hash = COALESCE($3, password_hash),
+               updated_at = NOW()
+           WHERE id = $4`,
+          [fullName, Boolean(u.isActive), u.passwordHash ?? null, row.user_id],
+        )
+
+        const securityChanged = Boolean(u.passwordHash) || row.role_code !== role || row.is_active !== Boolean(u.isActive)
+        await client.query(
+          `UPDATE business_memberships
+           SET local_user_id = $1,
+               username = $2,
+               role_code = $3,
+               is_active = $4,
+               allowed_tabs = COALESCE($5::jsonb, allowed_tabs),
+               must_change_password = COALESCE($6, must_change_password),
+               security_version = security_version + $7,
+               credential_version = credential_version + $7,
+               profile_revision = profile_revision + 1,
+               updated_at = NOW()
+           WHERE business_id = $8 AND user_id = $9`,
+          [
+            localUserId,
+            username,
+            role,
+            Boolean(u.isActive),
+            Array.isArray(u.allowedTabs) ? JSON.stringify(u.allowedTabs.map(String)) : null,
+            u.mustChangePassword ?? null,
+            securityChanged ? 1 : 0,
+            nodeCtx.businessId,
+            row.user_id,
+          ],
+        )
+
+        if (securityChanged) {
+          await client.query(
+            'UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND business_id = $2 AND revoked_at IS NULL',
+            [row.user_id, nodeCtx.businessId],
+          )
+        }
+        provisionedCount += 1
+      } else {
+        if (role === 'MANAGER') {
+          throw new AuthError(403, 'ManagerElevationForbidden', 'Linked POS nodes cannot create MANAGER accounts without Owner authorization.')
+        }
+        if (!u.passwordHash) {
+          conflicts.push({ localUserId, reason: 'Initial provisioning requires a scrypt-v1 passwordHash.' })
+          continue
+        }
+        const userIns = await client.query<{ id: string }>(
+          `INSERT INTO users (email, full_name, password_hash, is_active, email_verified)
+           VALUES (NULL, $1, $2, $3, FALSE)
+           RETURNING id`,
+          [fullName, u.passwordHash, Boolean(u.isActive)],
+        )
+        await client.query(
+          `INSERT INTO business_memberships (
+             business_id, user_id, role_code, local_user_id, username, allowed_tabs,
+             is_active, must_change_password, security_version, profile_revision, credential_version
+           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 1, 1, 1)`,
+          [
+            nodeCtx.businessId,
+            userIns.rows[0].id,
+            role,
+            localUserId,
+            username,
+            Array.isArray(u.allowedTabs) ? JSON.stringify(u.allowedTabs.map(String)) : null,
+            Boolean(u.isActive),
+            Boolean(u.mustChangePassword),
+          ],
+        )
+        provisionedCount += 1
+      }
+    }
+  }, pool)
+
+  return { ok: true, provisionedCount, conflicts }
+}
+
+export interface SyncedStaffCredential {
+  localUserId: string
+  username: string
+  fullName: string
+  role: string
+  isActive: boolean
+  mustChangePassword: boolean
+  securityVersion: number
+  allowedTabs?: string[]
+  passwordHash: string
+}
+
+export async function pullStaffCredentials(
+  pool: Pool,
+  nodeCtx: { businessId: string; nodeId: string },
+): Promise<{ ok: true; credentials: SyncedStaffCredential[] }> {
+  const res = await pool.query<{
+    local_user_id: string | null
+    user_id: string
+    username: string | null
+    full_name: string
+    role_code: string
+    is_active: boolean
+    must_change_password: boolean
+    security_version: number
+    allowed_tabs: unknown
+    password_hash: string
+  }>(
+    `SELECT m.local_user_id, m.user_id, m.username, u.full_name, m.role_code,
+            m.is_active, COALESCE(m.must_change_password, FALSE) AS must_change_password,
+            COALESCE(m.security_version, m.credential_version) AS security_version,
+            m.allowed_tabs, u.password_hash
+     FROM business_memberships m
+     JOIN users u ON u.id = m.user_id
+     WHERE m.business_id = $1
+       AND m.role_code <> 'OWNER'
+       AND m.username IS NOT NULL`,
+    [nodeCtx.businessId],
+  )
+
+  const credentials: SyncedStaffCredential[] = res.rows.map(r => ({
+    localUserId: String(r.local_user_id || r.user_id),
+    username: String(r.username || ''),
+    fullName: String(r.full_name),
+    role: String(r.role_code),
+    isActive: Boolean(r.is_active),
+    mustChangePassword: Boolean(r.must_change_password),
+    securityVersion: Number(r.security_version ?? 1),
+    allowedTabs: Array.isArray(r.allowed_tabs) ? r.allowed_tabs.map(String) : undefined,
+    passwordHash: String(r.password_hash),
+  }))
+
+  return { ok: true, credentials }
+}

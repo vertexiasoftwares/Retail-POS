@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["./**/*.ts", "../cloud-pg/**/*.mts"]
+  "include": ["../api/**/*.ts", "./**/*.mts"]
 }

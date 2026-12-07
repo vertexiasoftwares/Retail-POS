@@ -5,9 +5,12 @@ import { verifyNodeHmacRequest } from '../../../cloud-pg/sync/hmac.mjs'
 import {
   getSyncStatus,
   pullSyncEvents,
+  pullStaffCredentials,
   pushSyncBatch,
+  provisionStaffUsers,
   registerSyncNode,
   type IncomingSyncEvent,
+  type ProvisionStaffInput,
 } from '../../../cloud-pg/sync/service.mjs'
 import { requireCloudAuth } from '../_lib/auth-middleware.js'
 import {
@@ -106,6 +109,23 @@ export async function handleSyncAction(
 
       const body = parseJsonSafe<{ sinceSeq?: number; limit?: number; originFilter?: 'all' | 'cloud_owner' | 'exclude_self' }>(rawBody)
       const result = await pullSyncEvents(pool, nodeCtx, body)
+      sendJson(res, 200, result)
+      return
+    }
+
+    if (action === 'provision-users' && method === 'POST') {
+      const rawBody = await readRawBody(req)
+      const nodeCtx = await verifyNodeHmacRequest(pool, req.headers, rawBody)
+      const body = parseJsonSafe<{ users?: ProvisionStaffInput[] }>(rawBody)
+      const result = await provisionStaffUsers(pool, nodeCtx, body.users ?? [])
+      sendJson(res, 200, result)
+      return
+    }
+
+    if (action === 'pull-credentials' && method === 'POST') {
+      const rawBody = await readRawBody(req)
+      const nodeCtx = await verifyNodeHmacRequest(pool, req.headers, rawBody)
+      const result = await pullStaffCredentials(pool, nodeCtx)
       sendJson(res, 200, result)
       return
     }

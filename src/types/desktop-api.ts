@@ -452,7 +452,7 @@ export type VertexiaDesktopApi = {
     createUser(input: import('./auth.js').StaffCreateInput): Promise<import('./auth.js').StaffUser[]>
     updateUser(input: import('./auth.js').StaffUpdateInput): Promise<import('./auth.js').StaffUser[]>
     deleteUser(userId: string): Promise<import('./auth.js').StaffUser[]>
-    resetPassword(userId: string, password: string): Promise<void>
+    resetPassword(userId: string, password: string): Promise<void | { ok?: boolean; temporaryPassword?: string; expiresAt?: string }>
     changePassword(currentPassword: string, newPassword: string): Promise<import('./auth.js').AuthSession>
     verifyPassword(password: string): Promise<{ ok: boolean }>
     updateBusiness(input: import('./auth.js').BusinessUpdateInput): Promise<import('./auth.js').AuthSession>
@@ -501,6 +501,33 @@ export type VertexiaDesktopApi = {
     getDatabasePath(): Promise<string>
     getSupportInfo(): Promise<SupportInfo>
     openExternal(url: string): Promise<{ opened: boolean }>
+  }
+  sync: {
+    getStatus(): Promise<{
+      shopUuid: string
+      pendingCount: number
+      inFlightCount: number
+      ackedCount: number
+      failedPermanentCount: number
+      lastAckedAt: string | null
+      engine: {
+        enabled: boolean
+        running?: boolean
+        nodeId?: string
+        registered?: boolean
+        linked?: boolean
+        secureStorageAvailable?: boolean
+        cloudUrl?: string
+        defaultCloudUrl?: string
+        lastSuccessAt?: string | null
+        lastError?: string | null
+      }
+    }>
+    setCloudUrl(cloudUrl: string): Promise<Record<string, unknown>>
+    linkCloud(input: { email: string; password: string; cloudUrl?: string }): Promise<Record<string, unknown>>
+    bootstrapCloud(input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }): Promise<Record<string, unknown>>
+    trigger(): Promise<Record<string, unknown>>
+    retryFailed(): Promise<Record<string, unknown>>
   }
   zoom?: {
     setZoomFactor(factor: number): void

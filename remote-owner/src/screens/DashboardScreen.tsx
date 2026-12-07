@@ -5,6 +5,7 @@ import { ErrorBanner, KpiCard, PageHeader, StatusBadge, SyncBanner } from '../co
 
 export type NavTarget =
   | 'dashboard'
+  | 'pos'
   | 'sales'
   | 'products'
   | 'inventory'

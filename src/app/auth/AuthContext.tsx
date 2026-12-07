@@ -127,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLicenseStatus(lic)
       setError('')
       if (s.needsSetup) {
-        setView('register')
+        setView(current => (current === 'register' || current === 'activate' ? current : 'login'))
       } else if (!lic.accessAllowed) {
         setView(current => (current === 'register' || current === 'login' ? current : 'activate'))
       }

@@ -1,5 +1,6 @@
 import fastify, { type FastifyInstance, type FastifyRequest, type FastifyReply } from 'fastify'
 import fastifyStatic from '@fastify/static'
+import { timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { VertexiaDatabase } from '../electron/database/database.mjs'
@@ -22,6 +23,8 @@ import { registerBranchesRoutes } from './routes/branches.mjs'
 import { registerSystemRoutes } from './routes/system.mjs'
 import { registerCounterRoutes } from './routes/counters.mjs'
 import { registerSyncRoutes, type SyncController } from './routes/sync.mjs'
+import { registerRemoteModeInterceptor } from './remote-mode.mjs'
+import type { CloudRemoteSessionManager } from '../electron/sync/remote-pos-adapter.mjs'
 import type { LicenseClient } from '../electron/licensing/client.mjs'
 import type { CloudLicenseClient } from '../electron/licensing/cloudClient.mjs'
 import { resolveRequestCounterId } from './auth-guard.mjs'
@@ -97,6 +100,8 @@ export interface ServerOptions {
   licenseClient?: LicenseClient
   cloudLicenseClient?: CloudLicenseClient
   syncController?: SyncController
+  remotePos?: CloudRemoteSessionManager
+  instanceSecret?: string
   requireCounterPairing?: boolean
   logger?: boolean | object
 }
@@ -214,7 +219,7 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
   })
 
   // 4. Health Endpoint (GET /api/health)
-  app.get('/api/health', async () => {
+  app.get('/api/health', async (request) => {
     let businessName = 'Unknown'
     let businessId = db.businessId || 'Unknown'
     let branchesCount = 0
@@ -231,9 +236,18 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
       }
     } catch {}
 
+    const proof = request.headers['x-vertexia-instance-proof']
+    const instanceVerified = Boolean(
+      options.instanceSecret &&
+      typeof proof === 'string' &&
+      proof.length === options.instanceSecret.length &&
+      timingSafeEqual(Buffer.from(proof), Buffer.from(options.instanceSecret)),
+    )
+
     return {
       service: 'vertexia-retail-pos',
       status: 'ok',
+      ...(instanceVerified ? { instanceVerified: true } : {}),
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime() * 100) / 100,
       version: '1.0.0',
@@ -258,6 +272,11 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
   app.server.on('upgrade', (req, socket, head) => {
     syncServer.handleUpgrade(req, socket as any, head)
   })
+
+  // 5b. Register Cloud Remote Mode interceptor when configured
+  if (options.remotePos) {
+    registerRemoteModeInterceptor(app, auth, options.remotePos)
+  }
 
   // 6. Register Modular Business Routes
   registerAuthRoutes(app, db, auth, syncServer)

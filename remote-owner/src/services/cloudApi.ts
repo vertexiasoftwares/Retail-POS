@@ -7,6 +7,7 @@ export interface CloudOwnerSession {
   name: string
   role: string
   permissions: string[]
+  allowedTabs?: string[]
   mustChangePassword?: boolean
   credentialVersion?: number
 }
@@ -294,7 +295,7 @@ export interface BackupRecord {
 const URL_STORAGE_KEY = 'vertexia_remote_cloud_url'
 const TOKEN_STORAGE_KEY = 'vertexia_remote_session_token'
 const SESSION_STORAGE_KEY = 'vertexia_remote_session_meta'
-const DEFAULT_CLOUD_URL = String(import.meta.env.VITE_CLOUD_API_URL || '').trim().replace(/\/+$/, '')
+const DEFAULT_CLOUD_URL = String(import.meta.env.VITE_CLOUD_API_URL || 'https://vertexia-retail-pos-cloud.vercel.app').trim().replace(/\/+$/, '')
 
 export class CloudApiError extends Error {
   statusCode: number
@@ -414,15 +415,13 @@ async function requestJson<T>(
   return body as T
 }
 
-export function buildWebSocketUrl(token: string, baseUrl = getSavedCloudUrl()): string | null {
-  if (!baseUrl || !token) return null
-  const wsBase = baseUrl.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://').replace(/\/+$/, '')
-  return `${wsBase}/api/cloud/events?token=${encodeURIComponent(token)}`
+export function buildWebSocketUrl(_token: string, _baseUrl = getSavedCloudUrl()): string | null {
+  return null
 }
 
 export const cloudApi = {
   async checkHealth(baseUrl: string): Promise<{ status: string; timestamp: string }> {
-    return requestJson('/api/cloud/health', { method: 'GET' }, { skipAuthRedirect: true, baseUrl })
+    return requestJson('/api/v1/health', { method: 'GET' }, { skipAuthRedirect: true, baseUrl })
   },
 
   async login(params: {
@@ -430,33 +429,92 @@ export const cloudApi = {
     username: string
     password: string
     shopUuid?: string
+    shopCode?: string
   }): Promise<{ ok: boolean; token: string; session: CloudOwnerSession }> {
-    const deviceType = /android|mobile/i.test(navigator.userAgent) ? 'owner_android_pwa' : 'owner_web'
-    const res = await requestJson<{ ok: boolean; token: string; session: CloudOwnerSession }>(
-      '/api/cloud/auth/login',
+    const cleanUser = params.username.trim()
+    const isEmail = cleanUser.includes('@')
+    const rawShop = (params.shopUuid || params.shopCode || '').trim()
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawShop)
+    const deviceType = /android|mobile/i.test(navigator.userAgent) ? 'android_app' : 'web_browser'
+    const v1Res = await requestJson<{
+      accessToken: string
+      user: { id: string; email?: string; fullName: string; username?: string }
+      business: { id: string; shopUuid: string; name: string }
+      membership: { role: string; permissions: string[]; allowedTabs?: string[]; mustChangePassword?: boolean; securityVersion?: number }
+    }>(
+      '/api/v1/auth/login',
       {
         method: 'POST',
         body: JSON.stringify({
-          username: params.username.trim(),
+          ...(isEmail ? { email: cleanUser } : { username: cleanUser }),
+          ...(rawShop ? (isUuid ? { shopUuid: rawShop } : { shopCode: rawShop }) : {}),
           password: params.password,
-          shopUuid: params.shopUuid?.trim() || undefined,
+          clientType: 'mobile',
           deviceType,
+          deviceName: 'Remote Owner Web',
         }),
       },
       { skipAuthRedirect: true, baseUrl: params.baseUrl },
     )
+    const session: CloudOwnerSession = {
+      userId: v1Res.user.id,
+      shopUuid: v1Res.business.shopUuid,
+      branchId: 'branch-main',
+      shopName: v1Res.business.name,
+      username: v1Res.user.username || cleanUser,
+      name: v1Res.user.fullName,
+      role: v1Res.membership.role,
+      permissions: v1Res.membership.permissions,
+      allowedTabs: v1Res.membership.allowedTabs,
+      mustChangePassword: v1Res.membership.mustChangePassword,
+      credentialVersion: v1Res.membership.securityVersion,
+    }
     saveCloudUrl(params.baseUrl)
-    storeSession(res.token, res.session)
-    return res
+    storeSession(v1Res.accessToken, session)
+    return { ok: true, token: v1Res.accessToken, session }
   },
 
+  // V1 Remote POS Operations (work when Main PC is switched off)
+  v1Dashboard: () => requestJson<Record<string, unknown>>('/api/v1/pos/dashboard'),
+  v1Reports: (dateFrom?: string, dateTo?: string) => {
+    const qs = new URLSearchParams()
+    if (dateFrom) qs.set('dateFrom', dateFrom)
+    if (dateTo) qs.set('dateTo', dateTo)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return requestJson<Record<string, unknown>>(`/api/v1/pos/reports${suffix}`)
+  },
+  v1Sales: () => requestJson<{ ok: boolean; sales: SaleRecord[] }>('/api/v1/pos/sales'),
+  v1CreateSale: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/sales', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Returns: () => requestJson<Record<string, unknown>>('/api/v1/pos/returns'),
+  v1CreateReturn: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/returns', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Products: (barcode?: string) => requestJson<Record<string, unknown>>(barcode ? `/api/v1/pos/products?barcode=${encodeURIComponent(barcode)}` : '/api/v1/pos/products'),
+  v1UpsertProduct: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/products', { method: 'POST', body: JSON.stringify(payload) }),
+  v1AdjustStock: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/adjust-stock', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Purchases: () => requestJson<Record<string, unknown>>('/api/v1/pos/purchases'),
+  v1CreatePurchase: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/purchases', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Customers: () => requestJson<Record<string, unknown>>('/api/v1/pos/customers'),
+  v1UpsertCustomer: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/customers', { method: 'POST', body: JSON.stringify(payload) }),
+  v1CollectCustomer: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/customer-collect', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Suppliers: () => requestJson<Record<string, unknown>>('/api/v1/pos/suppliers'),
+  v1UpsertSupplier: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/suppliers', { method: 'POST', body: JSON.stringify(payload) }),
+  v1PaySupplier: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/supplier-pay', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Expenses: () => requestJson<Record<string, unknown>>('/api/v1/pos/expenses'),
+  v1CreateExpense: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/expenses', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Shifts: () => requestJson<Record<string, unknown>>('/api/v1/pos/shifts'),
+  v1OpenShift: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/shift-open', { method: 'POST', body: JSON.stringify(payload) }),
+  v1CloseShift: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/shift-close', { method: 'POST', body: JSON.stringify(payload) }),
+  v1Staff: () => requestJson<Record<string, unknown>>('/api/v1/pos/staff'),
+  v1CreateStaff: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/pos/staff', { method: 'POST', body: JSON.stringify(payload) }),
+  v1ResetStaffPassword: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/auth/staff-reset-password', { method: 'POST', body: JSON.stringify(payload) }),
+  v1UpdateStaff: (payload: Record<string, unknown>) => requestJson<Record<string, unknown>>('/api/v1/auth/staff-update', { method: 'POST', body: JSON.stringify(payload) }),
+
   async me(): Promise<{ session: CloudOwnerSession }> {
-    return requestJson('/api/cloud/auth/me')
+    return requestJson('/api/v1/auth/me')
   },
 
   async logout(): Promise<void> {
     try {
-      await requestJson('/api/cloud/auth/logout', { method: 'POST' }, { skipAuthRedirect: true })
+      await requestJson('/api/v1/auth/logout', { method: 'POST' }, { skipAuthRedirect: true })
     } catch {
       // ignore network failure during sign-out cleanup
     } finally {
@@ -464,15 +522,72 @@ export const cloudApi = {
     }
   },
 
-  async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; credentialVersion: number }> {
-    return requestJson('/api/cloud/auth/change-password', {
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; securityVersion?: number; credentialVersion?: number }> {
+    return requestJson('/api/v1/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     })
   },
 
   async getDashboard(): Promise<DashboardPayload> {
-    return requestJson('/api/cloud/owner/dashboard')
+    const sess = getSavedSessionMeta()
+    const [dash, salesRes, expRes] = await Promise.all([
+      requestJson<{
+        dateFrom: string
+        salesCount: number
+        salesTotalPaisa: number
+        expensesTotalPaisa: number
+        lowStockCount: number
+        conflictsCount: number
+        grossProfitPaisa?: number
+      }>('/api/v1/pos/dashboard'),
+      requestJson<{ sales: Array<Record<string, unknown>> }>('/api/v1/pos/sales').catch(() => ({ sales: [] })),
+      requestJson<{ expenses: Array<Record<string, unknown>> }>('/api/v1/pos/expenses').catch(() => ({ expenses: [] })),
+    ])
+    return {
+      shopUuid: sess?.shopUuid || '',
+      businessName: sess?.shopName || 'Vertexia Retail POS',
+      branchName: 'Main Branch',
+      city: '',
+      mainPcLastSyncAt: null,
+      todayBusinessDate: dash.dateFrom,
+      summary: {
+        grossSalesPaisa: dash.salesTotalPaisa,
+        returnsPaisa: 0,
+        netSalesPaisa: dash.salesTotalPaisa,
+        grossProfitPaisa: dash.grossProfitPaisa ?? 0,
+        invoiceCount: dash.salesCount,
+        lowStockCount: dash.lowStockCount,
+        todaySalesPaisa: dash.salesTotalPaisa,
+        todaySalesCount: dash.salesCount,
+        todayProfitPaisa: dash.grossProfitPaisa ?? 0,
+        totalExpensesPaisa: dash.expensesTotalPaisa,
+        todayExpensesPaisa: dash.expensesTotalPaisa,
+        openShiftsCount: 0,
+        remoteOwnerEventsCount: dash.conflictsCount,
+      },
+      counters: [],
+      recentSales: salesRes.sales.slice(0, 10).map(s => ({
+        id: String(s.id),
+        invoiceNumber: String(s.invoice_number || s.invoiceNumber || ''),
+        counterId: String(s.counter_id || 'remote'),
+        customerName: String(s.customer_name || 'Walk-in Customer'),
+        totalPaisa: Number(s.total_paisa ?? 0),
+        status: String(s.status || 'completed'),
+        completedAt: String(s.completed_at || ''),
+      })),
+      recentExpenses: expRes.expenses.slice(0, 10).map(e => ({
+        id: String(e.id),
+        expenseNumber: String(e.expense_number || ''),
+        businessDate: String(e.business_date || ''),
+        category: String(e.category || ''),
+        description: String(e.description || ''),
+        method: String(e.method || 'cash'),
+        amountPaisa: Number(e.amount_paisa ?? 0),
+        occurredAt: String(e.occurred_at || ''),
+      })),
+      lowStockProducts: [],
+    }
   },
 
   async getSales(params: {
@@ -483,23 +598,53 @@ export const cloudApi = {
     dateTo?: string
     search?: string
   }): Promise<{ total: number; page: number; pageSize: number; sales: SaleRecord[] }> {
-    const q = new URLSearchParams()
-    if (params.page) q.set('page', String(params.page))
-    if (params.pageSize) q.set('pageSize', String(params.pageSize))
-    if (params.counterId) q.set('counterId', params.counterId)
-    if (params.dateFrom) q.set('dateFrom', params.dateFrom)
-    if (params.dateTo) q.set('dateTo', params.dateTo)
-    if (params.search?.trim()) q.set('search', params.search.trim())
-    return requestJson(`/api/cloud/owner/sales?${q.toString()}`)
+    const res = await requestJson<{ sales: SaleRecord[] }>('/api/v1/pos/sales')
+    let filtered = res.sales
+    if (params.counterId) filtered = filtered.filter(s => s.counter_id === params.counterId)
+    if (params.dateFrom) filtered = filtered.filter(s => s.business_date >= params.dateFrom!)
+    if (params.dateTo) filtered = filtered.filter(s => s.business_date <= params.dateTo!)
+    if (params.search?.trim()) {
+      const term = params.search.trim().toLowerCase()
+      filtered = filtered.filter(s =>
+        s.invoice_number.toLowerCase().includes(term) ||
+        (s.customer_name || '').toLowerCase().includes(term),
+      )
+    }
+    return { total: filtered.length, page: params.page || 1, pageSize: params.pageSize || 50, sales: filtered }
   },
 
   async getSaleDetail(id: string): Promise<SaleDetailResponse> {
-    return requestJson(`/api/cloud/owner/sales/${encodeURIComponent(id)}`)
+    return requestJson(`/api/v1/pos/sale-detail?id=${encodeURIComponent(id)}`)
   },
 
   async getProducts(search?: string): Promise<{ products: ProductRecord[] }> {
-    const q = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
-    return requestJson(`/api/cloud/owner/products${q}`)
+    const res = await requestJson<{ products: Array<Record<string, unknown>> }>('/api/v1/pos/products')
+    const mapped: ProductRecord[] = res.products.map(p => ({
+      id: String(p.id),
+      sku: String(p.sku),
+      barcode: String(p.barcode || ''),
+      name: String(p.name),
+      category: String(p.category || ''),
+      brand: String(p.brand || ''),
+      unit: String(p.unit || 'Piece'),
+      cost_price_paisa: Number(p.purchase_price_paisa ?? 0),
+      sale_price_paisa: Number(p.selling_price_paisa ?? 0),
+      minimum_stock_milli: Number(p.low_stock_milli ?? 0),
+      low_stock_milli: Number(p.low_stock_milli ?? 0),
+      quantity_milli: Number(p.quantity_milli ?? 0),
+      is_active: p.is_active !== false,
+      sync_version: Number(p.sync_version ?? 1),
+      updated_at: String(p.updated_at || ''),
+    }))
+    if (search?.trim()) {
+      const term = search.trim().toLowerCase()
+      return {
+        products: mapped.filter(
+          p => p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term) || (p.barcode || '').toLowerCase().includes(term),
+        ),
+      }
+    }
+    return { products: mapped }
   },
 
   async createProduct(input: {
@@ -512,10 +657,21 @@ export const cloudApi = {
     salePricePaisa: number
     minimumStockMilli?: number
     openingStockMilli?: number
-  }): Promise<{ ok: boolean; id: string; sku: string; cloudSeq: number }> {
-    return requestJson('/api/cloud/owner/products', {
+  }): Promise<{ ok: boolean; id?: string; sku?: string; cloudSeq?: number; product?: { id: string; sku: string } }> {
+    return requestJson('/api/v1/pos/products', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        sku: input.sku || `SKU-${Date.now().toString(36).toUpperCase()}`,
+        barcode: input.barcode || '',
+        name: input.name,
+        category: input.category || '',
+        unit: input.unit || 'Piece',
+        purchasePricePaisa: input.costPricePaisa,
+        sellingPricePaisa: input.salePricePaisa,
+        lowStockMilli: input.minimumStockMilli ?? 0,
+        openingStockMilli: input.openingStockMilli ?? 0,
+        isActive: true,
+      }),
     })
   },
 
@@ -523,15 +679,24 @@ export const cloudApi = {
     id: string,
     input: {
       name?: string
+      sku?: string
       salePricePaisa?: number
       costPricePaisa?: number
       minimumStockMilli?: number
       isActive?: boolean
     },
-  ): Promise<{ ok: boolean; cloudSeq: number }> {
-    return requestJson(`/api/cloud/owner/products/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(input),
+  ): Promise<{ ok: boolean; cloudSeq?: number }> {
+    return requestJson('/api/v1/pos/products', {
+      method: 'POST',
+      body: JSON.stringify({
+        id,
+        sku: input.sku || id,
+        name: input.name || 'Product',
+        purchasePricePaisa: input.costPricePaisa,
+        sellingPricePaisa: input.salePricePaisa,
+        lowStockMilli: input.minimumStockMilli,
+        isActive: input.isActive,
+      }),
     })
   },
 
@@ -539,112 +704,142 @@ export const cloudApi = {
     productId: string
     quantityDeltaMilli: number
     reason?: string
-  }): Promise<{ ok: boolean; movementId: string; balanceAfterMilli: number; cloudSeq: number }> {
-    return requestJson('/api/cloud/owner/inventory/adjust', {
+  }): Promise<{ ok: boolean; movementId: string; balanceAfterMilli?: number; newQtyMilli?: number }> {
+    return requestJson('/api/v1/pos/adjust-stock', {
       method: 'POST',
       body: JSON.stringify(input),
     })
   },
 
   async getCustomers(): Promise<{ customers: CustomerRecord[] }> {
-    return requestJson('/api/cloud/owner/customers')
+    return requestJson('/api/v1/pos/customers')
   },
 
   async getSuppliers(): Promise<{ suppliers: SupplierRecord[] }> {
-    return requestJson('/api/cloud/owner/suppliers')
+    return requestJson('/api/v1/pos/suppliers')
   },
 
-  async getPurchases(params: { page?: number; search?: string; dateFrom?: string; dateTo?: string } = {}): Promise<{
+  async getPurchases(_params: { page?: number; search?: string; dateFrom?: string; dateTo?: string } = {}): Promise<{
     total: number
     page: number
     pageSize: number
     purchases: PurchaseRecord[]
   }> {
-    const q = new URLSearchParams()
-    if (params.page) q.set('page', String(params.page))
-    if (params.search?.trim()) q.set('search', params.search.trim())
-    if (params.dateFrom) q.set('dateFrom', params.dateFrom)
-    if (params.dateTo) q.set('dateTo', params.dateTo)
-    return requestJson(`/api/cloud/owner/purchases?${q.toString()}`)
+    const res = await requestJson<{ purchases: PurchaseRecord[] }>('/api/v1/pos/purchases')
+    return { total: res.purchases.length, page: 1, pageSize: 100, purchases: res.purchases }
   },
 
   async getExpenses(): Promise<{ expenses: ExpenseRecord[] }> {
-    return requestJson('/api/cloud/owner/expenses')
+    return requestJson('/api/v1/pos/expenses')
   },
 
   async getCashShifts(): Promise<{
     shifts: CashShiftRecord[]
     recentMovements: CashShiftRecord['movements']
   }> {
-    return requestJson('/api/cloud/owner/cash-shifts')
+    const res = await requestJson<{ shifts: CashShiftRecord[] }>('/api/v1/pos/shifts')
+    return { shifts: res.shifts, recentMovements: [] }
   },
 
   async getStaff(): Promise<{ staff: StaffRecord[] }> {
-    return requestJson('/api/cloud/owner/staff')
+    const res = await requestJson<{ staff: Array<Record<string, unknown>> }>('/api/v1/pos/staff')
+    return {
+      staff: res.staff.map(s => ({
+        id: String(s.user_id),
+        name: String(s.full_name),
+        username: String(s.username || s.email || ''),
+        role: String(s.role_code),
+        isActive: s.is_active !== false,
+        mustChangePassword: Boolean(s.must_change_password),
+        credentialVersion: Number(s.security_version ?? 1),
+        syncVersion: Number(s.security_version ?? 1),
+        updatedAt: '',
+      })),
+    }
   },
 
   async getCounters(): Promise<{ counters: CounterRecord[] }> {
-    return requestJson('/api/cloud/owner/counters')
+    return requestJson('/api/v1/pos/counters')
   },
 
-  async revokeCounter(id: string): Promise<{ ok: boolean; cloudSeq: number }> {
-    return requestJson(`/api/cloud/owner/counters/${encodeURIComponent(id)}/revoke`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    })
+  async revokeCounter(_id: string): Promise<{ ok: boolean; cloudSeq?: number }> {
+    throw new CloudApiError('Counter revocation is managed from the Shop Main PC.', 400, 'NotSupportedRemotely')
   },
 
   async getReports(dateFrom?: string, dateTo?: string): Promise<ReportsPayload> {
     const q = new URLSearchParams()
     if (dateFrom) q.set('dateFrom', dateFrom)
     if (dateTo) q.set('dateTo', dateTo)
-    return requestJson(`/api/cloud/owner/reports?${q.toString()}`)
+    const r = await requestJson<{
+      dateFrom: string
+      dateTo: string
+      salesCount: number
+      salesTotalPaisa: number
+      expensesTotalPaisa: number
+      grossProfitPaisa?: number
+      netProfitPaisa?: number
+    }>(`/api/v1/pos/reports?${q.toString()}`)
+    return {
+      dateFrom: r.dateFrom,
+      dateTo: r.dateTo,
+      salesTrend: [
+        {
+          date: r.dateTo,
+          invoices: r.salesCount,
+          salesPaisa: r.salesTotalPaisa,
+          grossProfitPaisa: r.grossProfitPaisa ?? 0,
+        },
+      ],
+      byCounter: [],
+      expensesByCategory: r.expensesTotalPaisa > 0 ? [{ category: 'Total Expenses', netPaisa: r.expensesTotalPaisa }] : [],
+    }
   },
 
   async getSyncStatus(): Promise<SyncStatusPayload> {
-    return requestJson('/api/cloud/owner/sync-status')
+    const sess = getSavedSessionMeta()
+    const s = await requestJson<{
+      latestBusinessSeq: number
+      lastSyncAt: string | null
+      checkpoints: Array<{ nodeId: string; lastPushedSeq: number; lastPulledSeq: number; lastSyncAt: string | null; status: string; lastError: string | null }>
+      recentConflictsCount: number
+      counts?: { events_count?: number }
+    }>('/api/v1/sync/status')
+    return {
+      shopUuid: sess?.shopUuid || '',
+      installations: s.checkpoints.map(cp => ({
+        nodeId: cp.nodeId,
+        nodeType: 'desktop_pos',
+        deviceName: cp.nodeId,
+        appVersion: '1.0.0',
+        status: cp.status,
+        lastSyncAt: cp.lastSyncAt,
+        registeredAt: cp.lastSyncAt || '',
+      })),
+      processedEventsCount: Number(s.counts?.events_count ?? 0),
+      lastProcessedAt: s.lastSyncAt,
+      cloudOwnerEventsCount: 0,
+      latestCloudSeq: s.latestBusinessSeq,
+      conflictsCount: s.recentConflictsCount,
+    }
   },
 
   async getConflicts(): Promise<{ conflicts: ConflictRecord[] }> {
-    return requestJson('/api/cloud/owner/conflicts')
+    return requestJson('/api/v1/pos/conflicts')
   },
 
   async listBackups(): Promise<{ records: BackupRecord[] }> {
-    return requestJson('/api/cloud/owner/backups')
+    return { records: [] }
   },
 
   async createBackup(): Promise<{ ok: boolean; fileName: string; checksum: string; sizeBytes: number; createdAt: string }> {
-    return requestJson('/api/cloud/owner/backups/create', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    })
+    throw new CloudApiError('Database backups are created locally on the Shop Main PC.', 400, 'NotSupportedRemotely')
   },
 
-  async verifyBackup(fileName: string): Promise<{ valid: boolean; checksum: string; expectedChecksum: string }> {
-    return requestJson(`/api/cloud/owner/backups/${encodeURIComponent(fileName)}/verify`)
+  async verifyBackup(_fileName: string): Promise<{ valid: boolean; checksum: string; expectedChecksum: string }> {
+    throw new CloudApiError('Database backups are verified locally on the Shop Main PC.', 400, 'NotSupportedRemotely')
   },
 
-  async downloadBackup(fileName: string): Promise<void> {
-    const url = resolveApiUrl(`/api/cloud/owner/backups/${encodeURIComponent(fileName)}/download`)
-    const token = getSessionToken()
-    const res = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-    if (!res.ok) {
-      if (res.status === 401) {
-        clearStoredSession()
-        unauthorizedHandler?.()
-      }
-      throw new CloudApiError(`Download failed (HTTP ${res.status})`, res.status)
-    }
-    const blob = await res.blob()
-    const blobUrl = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = blobUrl
-    a.download = fileName
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(blobUrl)
+  async downloadBackup(_fileName: string): Promise<void> {
+    throw new CloudApiError('Database backups are stored locally on the Shop Main PC.', 400, 'NotSupportedRemotely')
   },
 }
