@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { verifyLicenseOrTrialReceipt } from '../../../cloud-pg/auth/bootstrap.mjs'
 import { AuthError } from '../../../cloud-pg/auth/service.mjs'
 import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
 import { verifyNodeHmacRequest } from '../../../cloud-pg/sync/hmac.mjs'
@@ -116,8 +117,23 @@ export async function handleSyncAction(
     if (action === 'provision-users' && method === 'POST') {
       const rawBody = await readRawBody(req)
       const nodeCtx = await verifyNodeHmacRequest(pool, req.headers, rawBody)
-      const body = parseJsonSafe<{ users?: ProvisionStaffInput[] }>(rawBody)
+      const body = parseJsonSafe<{ users?: ProvisionStaffInput[]; licenseReceipt?: string }>(rawBody)
       const result = await provisionStaffUsers(pool, nodeCtx, body.users ?? [])
+      if (typeof body.licenseReceipt === 'string' && body.licenseReceipt.trim()) {
+        try {
+          const verifiedReceipt = verifyLicenseOrTrialReceipt(body.licenseReceipt.trim())
+          if (verifiedReceipt.businessId) {
+            await pool.query(
+              `UPDATE businesses
+               SET license_business_id = COALESCE(NULLIF(license_business_id, ''), $2), updated_at = NOW()
+               WHERE id = $1`,
+              [nodeCtx.businessId, String(verifiedReceipt.businessId).trim().slice(0, 120)],
+            )
+          }
+        } catch {
+          // Ignore invalid optional licenseReceipt without failing staff provisioning
+        }
+      }
       sendJson(res, 200, result)
       return
     }

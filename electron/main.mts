@@ -371,6 +371,13 @@ function registerIpc() {
     const localStatus = auth!.status()
     if (localStatus.needsSetup) {
       const session = await remotePos.login(String(username ?? ''), String(password ?? ''))
+      const reg = remotePos.getLicenseRegistration()
+      if (reg && cloudLicense) {
+        const existingReg = cloudLicense.getRegistration()
+        if (!existingReg?.businessId || existingReg.businessId !== reg.businessId) {
+          cloudLicense.saveRegistration(reg)
+        }
+      }
       restoreNotice = ''
       return session
     }
@@ -379,21 +386,24 @@ function registerIpc() {
     if (
       session.role === 'Owner' &&
       syncEngine &&
-      !syncEngine.status().linked &&
       cloudLicense?.getSignedReceipt()
     ) {
-      const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
-      const installationId = String(instRow?.value || '')
       const receipt = cloudLicense.getSignedReceipt() || ''
-      if (installationId && receipt) {
-        void syncEngine.autoConnectWithLocalOwner({
-          username: String(username ?? ''),
-          password: String(password ?? ''),
-          licenseReceipt: receipt,
-          installationId,
-        }).catch((err: unknown) => {
-          console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
-        })
+      if (!syncEngine.status().linked) {
+        const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+        const installationId = String(instRow?.value || '')
+        if (installationId && receipt) {
+          void syncEngine.autoConnectWithLocalOwner({
+            username: String(username ?? ''),
+            password: String(password ?? ''),
+            licenseReceipt: receipt,
+            installationId,
+          }).catch((err: unknown) => {
+            console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
+          })
+        }
+      } else if (receipt) {
+        void syncEngine.syncLicenseIdentity(receipt).catch(() => {})
       }
     }
     return session

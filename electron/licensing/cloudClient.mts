@@ -222,6 +222,7 @@ export class CloudLicenseClient {
     const base: CloudLicenseStatus = {
       status: 'ACTIVATION_REQUIRED',
       accessAllowed: false,
+      businessId: this.registration?.businessId,
       deviceId: this.deviceId,
       message: 'Enter the license key supplied by Vertexia.',
       contact: this.contact,

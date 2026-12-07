@@ -10,6 +10,7 @@ import { createServer } from '../server-dist/server/server.mjs'
 import { VertexiaDatabase } from '../electron-dist/electron/database/database.mjs'
 import { AuthRepository } from '../electron-dist/electron/database/auth.mjs'
 import { CloudRemoteSessionManager } from '../electron-dist/electron/sync/remote-pos-adapter.mjs'
+import { CloudLicenseClient } from '../electron-dist/electron/licensing/cloudClient.mjs'
 import { handleAuthAction } from '../cloud-pg-dist/api/v1/auth/[action].js'
 import { handlePosAction } from '../cloud-pg-dist/api/v1/pos/[action].js'
 import { hashPassword } from '../cloud-pg-dist/cloud-pg/auth/crypto.mjs'
@@ -58,6 +59,7 @@ function createCloudPool() {
           user_id: u.id, email: u.email, full_name: u.full_name, password_hash: u.password_hash, user_active: u.is_active,
           business_id: biz.id, shop_uuid: biz.shop_uuid, shop_code: biz.shop_code, business_name: biz.name,
           business_city: biz.city, business_currency: biz.currency, business_timezone: biz.timezone, business_active: biz.is_active,
+          license_business_id: biz.license_business_id ?? null,
           role_code: m.role_code, custom_permissions: [], allowed_tabs: m.allowed_tabs, membership_active: m.is_active,
           credential_version: m.credential_version, security_version: m.security_version,
           must_change_password: m.must_change_password, temp_password_expires_at: m.temp_password_expires_at,
@@ -215,7 +217,7 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
   let mainSrv = null
   try {
     const pool = createCloudPool()
-    const biz = { id: randomUUID(), shop_uuid: randomUUID(), shop_code: 'CLOUD01', name: 'Cloud Bakery', city: 'Lahore', currency: 'PKR', timezone: 'Asia/Karachi', is_active: true }
+    const biz = { id: randomUUID(), shop_uuid: randomUUID(), shop_code: 'CLOUD01', name: 'Cloud Bakery', city: 'Lahore', currency: 'PKR', timezone: 'Asia/Karachi', is_active: true, license_business_id: 'biz_retail_existing_shop_123' }
     pool.state.businesses.push(biz)
     const uOwner = { id: randomUUID(), email: null, full_name: 'Cloud Owner', password_hash: await hashPassword('CloudPass#2026'), is_active: true }
     const uStaff = { id: randomUUID(), email: null, full_name: 'Staff Ali', password_hash: await hashPassword('StaffPass#1'), is_active: true }
@@ -241,6 +243,7 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
       fetchImpl: makeCloudFetch(pool),
       appVersion: '1.0.0',
     })
+    const cloudLicenseClient = new CloudLicenseClient(join(dirFresh, 'licensing'))
     const testSecret = 'instance-proof-secret-32-bytes-hex-test'
     srv1 = await createServer({
       port: 0,
@@ -249,6 +252,7 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
       database: freshDb,
       auth: freshAuth,
       remotePos,
+      cloudLicenseClient,
       instanceSecret: testSecret,
       logger: false,
     })
@@ -311,6 +315,12 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
 
     // Local SQLite still has needsSetup === true (never created a new local shop!)
     assert.equal(freshAuth.status().needsSetup, true)
+
+    // Fresh Second PC resolved the existing shop's licensing businessId upon Cloud login (without copying receipt/device keys)
+    const licStatusAfterLogin = await (await fetch(`${baseUrl}/api/cloud-license/status`)).json()
+    assert.equal(licStatusAfterLogin.accessAllowed, false)
+    assert.equal(licStatusAfterLogin.businessId, 'biz_retail_existing_shop_123')
+    assert.equal(licStatusAfterLogin.registration?.businessId, 'biz_retail_existing_shop_123')
 
     // Concurrent/double login without logout is blocked (409)
     const dupLogin = await fetch(`${baseUrl}/api/auth/login`, {

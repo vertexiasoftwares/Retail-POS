@@ -492,8 +492,8 @@ export async function completeShopBootstrap(
 
     const shopCode = input.business?.shopCode ? String(input.business.shopCode).trim().toUpperCase().slice(0, 32) : null
     const bizRes = await client.query<{ id: string; shop_uuid: string; shop_code: string | null; name: string }>(
-      `INSERT INTO businesses (shop_uuid, shop_code, name, city, phone, currency, timezone, allow_negative_stock)
-       VALUES ($1, $2, $3, $4, $5, 'PKR', 'Asia/Karachi', $6)
+      `INSERT INTO businesses (shop_uuid, shop_code, name, city, phone, currency, timezone, allow_negative_stock, license_business_id)
+       VALUES ($1, $2, $3, $4, $5, 'PKR', 'Asia/Karachi', $6, $7)
        ON CONFLICT (shop_uuid) DO NOTHING
        RETURNING id, shop_uuid, shop_code, name`,
       [
@@ -503,6 +503,7 @@ export async function completeShopBootstrap(
         String(input.business?.city || '').trim().slice(0, 80),
         String(input.business?.phone || '').trim().slice(0, 40),
         Boolean(input.business?.allowNegativeStock),
+        receipt.businessId ? String(receipt.businessId).trim().slice(0, 120) : null,
       ],
     )
     if ((bizRes.rowCount ?? 0) === 0) {
@@ -676,12 +677,20 @@ export async function autoConnectShop(
         throw new AuthError(401, 'InvalidCredentials', 'Owner credentials do not match the existing Cloud shop.')
       }
       userId = ownerRow.user_id
+      if (receipt.businessId) {
+        await client.query(
+          `UPDATE businesses
+           SET license_business_id = COALESCE(NULLIF(license_business_id, ''), $2), updated_at = NOW()
+           WHERE id = $1`,
+          [biz.id, String(receipt.businessId).trim().slice(0, 120)],
+        )
+      }
     } else {
       const passwordHash = await hashPassword(ownerPassword)
       const shopCode = input.business?.shopCode ? String(input.business.shopCode).trim().toUpperCase().slice(0, 32) : null
       const bizRes = await client.query<{ id: string; shop_uuid: string; shop_code: string | null; name: string }>(
-        `INSERT INTO businesses (shop_uuid, shop_code, name, city, phone, currency, timezone, allow_negative_stock)
-         VALUES ($1, $2, $3, $4, $5, 'PKR', 'Asia/Karachi', $6)
+        `INSERT INTO businesses (shop_uuid, shop_code, name, city, phone, currency, timezone, allow_negative_stock, license_business_id)
+         VALUES ($1, $2, $3, $4, $5, 'PKR', 'Asia/Karachi', $6, $7)
          RETURNING id, shop_uuid, shop_code, name`,
         [
           shopUuid,
@@ -690,6 +699,7 @@ export async function autoConnectShop(
           String(input.business?.city || '').trim().slice(0, 80),
           String(input.business?.phone || '').trim().slice(0, 40),
           Boolean(input.business?.allowNegativeStock),
+          receipt.businessId ? String(receipt.businessId).trim().slice(0, 120) : null,
         ],
       )
       biz = bizRes.rows[0]

@@ -314,7 +314,7 @@ export class HybridSyncEngine implements SyncController {
       this.hmacSecret = bootJson.nodeSecret
       this.registered = true
 
-      const provisionedStaff = await this.provisionLocalStaff()
+      const provisionedStaff = await this.provisionLocalStaff(cleanReceipt)
       this.ensureBackgroundTimer()
       void this.triggerNow().catch(() => undefined)
       return {
@@ -417,7 +417,7 @@ export class HybridSyncEngine implements SyncController {
       this.hmacSecret = json.nodeSecret
       this.registered = true
 
-      const provisionedStaff = await this.provisionLocalStaff()
+      const provisionedStaff = await this.provisionLocalStaff(cleanReceipt)
       this.ensureBackgroundTimer()
       void this.triggerNow().catch(() => undefined)
       return {
@@ -433,7 +433,15 @@ export class HybridSyncEngine implements SyncController {
     }
   }
 
-  async provisionLocalStaff(): Promise<Record<string, unknown>> {
+  async syncLicenseIdentity(licenseReceipt: string): Promise<void> {
+    const clean = String(licenseReceipt || '').trim()
+    if (!clean || !this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) return
+    if (getSyncStateValue(this.db, 'license_business_id_synced', '') === '1') return
+    await this.provisionLocalStaff(clean)
+    setSyncStateValue(this.db, 'license_business_id_synced', '1', this.now().toISOString())
+  }
+
+  async provisionLocalStaff(licenseReceipt?: string): Promise<Record<string, unknown>> {
     if (!this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) {
       return { ok: false, skipped: true }
     }
@@ -448,7 +456,8 @@ export class HybridSyncEngine implements SyncController {
       )
       .all() as Array<Record<string, unknown>>
 
-    if (!rows.length) {
+    const cleanReceipt = String(licenseReceipt || '').trim()
+    if (!rows.length && !cleanReceipt) {
       return { ok: true, provisionedCount: 0, conflicts: [] }
     }
 
@@ -472,7 +481,10 @@ export class HybridSyncEngine implements SyncController {
       }
     })
 
-    const rawBody = JSON.stringify({ users: usersPayload })
+    const rawBody = JSON.stringify({
+      users: usersPayload,
+      ...(cleanReceipt ? { licenseReceipt: cleanReceipt } : {}),
+    })
     const res = await this.fetchImpl(`${this.cloudUrl}/api/v1/sync/provision-users`, {
       method: 'POST',
       headers: this.signHeaders(shopUuid, rawBody),

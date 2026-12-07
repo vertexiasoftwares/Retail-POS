@@ -112,11 +112,16 @@ function createBootstrapMockPool() {
       return { rows: [{ jti: params[0] }], rowCount: 1 }
     }
     if (q.startsWith('INSERT INTO businesses')) {
-      const [shop_uuid, shop_code, name, city, phone, allow_negative_stock] = params
+      const [shop_uuid, shop_code, name, city, phone, allow_negative_stock, license_business_id] = params
       if (state.businesses.some(b => b.shop_uuid === shop_uuid)) return { rows: [], rowCount: 0 }
-      const row = { id: randomUUID(), shop_uuid, shop_code, name, city, phone, allow_negative_stock }
+      const row = { id: randomUUID(), shop_uuid, shop_code, name, city, phone, allow_negative_stock, license_business_id: license_business_id ?? null }
       state.businesses.push(row)
       return { rows: [{ id: row.id, shop_uuid, shop_code, name }], rowCount: 1 }
+    }
+    if (q.startsWith('UPDATE businesses SET license_business_id')) {
+      const b = state.businesses.find(x => x.id === params[0])
+      if (b && !b.license_business_id) b.license_business_id = params[1]
+      return { rows: [], rowCount: b ? 1 : 0 }
     }
     if (q.startsWith('INSERT INTO counters')) {
       state.counters.push({ business_id: params[0], id: 'counter-1' })
@@ -465,6 +470,7 @@ test('Automatic Cloud Connect creates shop on first claim and authenticates exis
       version: 1,
       product: 'retail-pos',
       licenseId,
+      businessId: 'biz_retail_auto_connect_123',
       installationId,
       planCode: 'PRO',
       issuedAt: Date.now(),
@@ -491,6 +497,7 @@ test('Automatic Cloud Connect creates shop on first claim and authenticates exis
   assert.equal(firstRes.status, 200)
   assert.equal(firstRes.json.existingShop, false)
   assert.ok(firstRes.json.nodeSecret)
+  assert.equal(pool.state.businesses[0].license_business_id, 'biz_retail_auto_connect_123')
 
   // Re-connect with wrong password must fail (401)
   const tsBad = Date.now()

@@ -49,22 +49,25 @@ export function registerAuthRoutes(
       setSessionCookie(reply, token, secure);
       if (
         session.role === 'Owner' &&
-        syncController?.autoConnectWithLocalOwner &&
-        !syncController.status().linked &&
+        syncController &&
         cloudLicenseClient?.getSignedReceipt()
       ) {
-        const instRow = db.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined;
-        const installationId = String(instRow?.value || '');
         const receipt = cloudLicenseClient.getSignedReceipt() || '';
-        if (installationId && receipt) {
-          void syncController.autoConnectWithLocalOwner({
-            username: body.username,
-            password: body.password,
-            licenseReceipt: receipt,
-            installationId,
-          }).catch((err: unknown) => {
-            console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
-          });
+        if (!syncController.status().linked && syncController.autoConnectWithLocalOwner) {
+          const instRow = db.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined;
+          const installationId = String(instRow?.value || '');
+          if (installationId && receipt) {
+            void syncController.autoConnectWithLocalOwner({
+              username: body.username,
+              password: body.password,
+              licenseReceipt: receipt,
+              installationId,
+            }).catch((err: unknown) => {
+              console.warn('[CloudSync] Auto-connect on Owner login skipped:', err instanceof Error ? err.message : String(err))
+            });
+          }
+        } else if (syncController.syncLicenseIdentity && receipt) {
+          void syncController.syncLicenseIdentity(receipt).catch(() => {});
         }
       }
       return {

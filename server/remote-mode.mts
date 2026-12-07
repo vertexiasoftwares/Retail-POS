@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AuthRepository } from '../electron/database/auth.mjs'
 import type { CloudRemoteSessionManager } from '../electron/sync/remote-pos-adapter.mjs'
+import type { CloudLicenseClient } from '../electron/licensing/cloudClient.mjs'
 import type { AuthSession } from '../src/types/auth.js'
 import { isLoopbackIp } from './auth-guard.mjs'
 import {
@@ -197,6 +198,7 @@ export function registerRemoteModeInterceptor(
   app: FastifyInstance,
   auth: AuthRepository,
   remotePos: CloudRemoteSessionManager,
+  cloudLicenseClient?: CloudLicenseClient,
 ): void {
   const cookieSessions = new Map<string, RemoteCookieRecord>()
   const routeIndex = new Map<string, RemoteRouteMapping>()
@@ -300,6 +302,13 @@ export function registerRemoteModeInterceptor(
       }
       try {
         const session = await remotePos.login(b.username, b.password)
+        const reg = remotePos.getLicenseRegistration()
+        if (reg && cloudLicenseClient) {
+          const existingReg = cloudLicenseClient.getRegistration()
+          if (!existingReg?.businessId || existingReg.businessId !== reg.businessId) {
+            cloudLicenseClient.saveRegistration(reg)
+          }
+        }
         // Fresh opaque cookie ID on every login (session fixation protection)
         const opaqueId = randomBytes(32).toString('base64url')
         const now = Date.now()

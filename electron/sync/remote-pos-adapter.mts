@@ -9,6 +9,7 @@ type RemoteSessionState = {
   refreshToken: string
   shopUuid: string
   businessId: string
+  licenseBusinessId: string | null
   session: AuthSession
 }
 
@@ -115,6 +116,28 @@ export class CloudRemoteSessionManager {
     return this.state?.session ?? null
   }
 
+  getLicenseRegistration(): {
+    businessId: string
+    businessName: string
+    ownerName: string
+    phone: string
+    email: string
+    city: string
+    businessType: string
+  } | null {
+    const s = this.state
+    if (!s?.licenseBusinessId) return null
+    return {
+      businessId: s.licenseBusinessId,
+      businessName: s.session.businessName,
+      ownerName: s.session.name,
+      phone: '',
+      email: '',
+      city: s.session.branches[0]?.city || '',
+      businessType: 'Retail Mart / POS',
+    }
+  }
+
   getAuthStatus(): AuthStatus {
     return {
       needsSetup: false,
@@ -185,6 +208,7 @@ export class CloudRemoteSessionManager {
       refreshToken: String(json.refreshToken || ''),
       shopUuid: String(json.business.shopUuid || ''),
       businessId: String(json.business.id),
+      licenseBusinessId: json.business.licenseBusinessId ? String(json.business.licenseBusinessId) : null,
       session,
     }
     return session

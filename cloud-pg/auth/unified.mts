@@ -136,6 +136,7 @@ export async function loginWithShopUsername(
     business_currency: string
     business_timezone: string
     business_active: boolean
+    license_business_id?: string | null
     role_code: CloudRole
     custom_permissions: unknown
     allowed_tabs: unknown
@@ -152,6 +153,7 @@ export async function loginWithShopUsername(
        u.id AS user_id, u.email, u.full_name, u.password_hash, u.is_active AS user_active,
        b.id AS business_id, b.shop_uuid, b.shop_code, b.name AS business_name, b.city AS business_city,
        b.currency AS business_currency, b.timezone AS business_timezone, b.is_active AS business_active,
+       b.license_business_id,
        m.role_code, m.custom_permissions, m.allowed_tabs, m.is_active AS membership_active,
        m.credential_version, COALESCE(m.security_version, m.credential_version) AS security_version,
        COALESCE(m.must_change_password, FALSE) AS must_change_password,
@@ -304,6 +306,7 @@ export async function loginWithShopUsername(
         city: row.business_city,
         currency: row.business_currency,
         timezone: row.business_timezone,
+        licenseBusinessId: row.license_business_id ? String(row.license_business_id) : null,
       },
       membership: {
         role: row.role_code,
