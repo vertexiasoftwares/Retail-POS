@@ -101,6 +101,8 @@ export default function SettingsPage(props: PageProps) {
   // Cloud Sync state
   const [syncStatus, setSyncStatus] = useState<{
     shopUuid: string
+    installationId?: string
+    licenseId?: string | null
     pendingCount: number
     inFlightCount: number
     ackedCount: number
@@ -113,6 +115,7 @@ export default function SettingsPage(props: PageProps) {
       registered?: boolean
       linked?: boolean
       secureStorageAvailable?: boolean
+      devicePubKeyFingerprint?: string | null
       cloudUrl?: string
       defaultCloudUrl?: string
       lastSuccessAt?: string | null
@@ -1519,6 +1522,16 @@ export default function SettingsPage(props: PageProps) {
                     ? 'This Shop PC is activated and linked using Windows DPAPI. Your local Owner username and password also work for Remote Owner login.'
                     : 'Enter your existing local Owner username and password along with the one-time Bootstrap Authorization Token issued by Vertexia Support. Your local SQLite data, users, and Shop UUID are preserved.'}
                 </p>
+                {!syncStatus?.engine?.linked && syncStatus && (
+                  <div style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155', fontFamily: 'monospace' }}>
+                    <div><strong>Shop UUID:</strong> {syncStatus.shopUuid}</div>
+                    {syncStatus.installationId && <div><strong>Installation ID:</strong> {syncStatus.installationId}</div>}
+                    {syncStatus.licenseId && <div><strong>License ID:</strong> {syncStatus.licenseId}</div>}
+                    {syncStatus.engine?.devicePubKeyFingerprint && (
+                      <div style={{ wordBreak: 'break-all' }}><strong>Device Key Fingerprint:</strong> {syncStatus.engine.devicePubKeyFingerprint}</div>
+                    )}
+                  </div>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                   <label style={labelStyle}>
                     Local Owner Username

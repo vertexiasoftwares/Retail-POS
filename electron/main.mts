@@ -392,13 +392,18 @@ function registerIpc() {
   })
   handle('auth:verify-password', (_event, secret) => auth!.verifyCurrentPassword(secret as string))
   handle('auth:update-business', (_event, input) => auth!.updateBusinessProfile(input as BusinessUpdateInput))
-  handle('sync:get-status', () => ({
-    shopUuid: database!.shopUuid,
-    ...listOutboxSummary(database!.connection),
-    engine: syncEngine
-      ? syncEngine.status()
-      : { enabled: false, linked: false, registered: false, cloudUrl: DEFAULT_CLOUD_API_URL, defaultCloudUrl: DEFAULT_CLOUD_API_URL },
-  }))
+  handle('sync:get-status', () => {
+    const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+    return {
+      shopUuid: database!.shopUuid,
+      installationId: String(instRow?.value || ''),
+      licenseId: cloudLicense?.inspect()?.license_id || null,
+      ...listOutboxSummary(database!.connection),
+      engine: syncEngine
+        ? syncEngine.status()
+        : { enabled: false, linked: false, registered: false, cloudUrl: DEFAULT_CLOUD_API_URL, defaultCloudUrl: DEFAULT_CLOUD_API_URL },
+    }
+  })
   handle('sync:set-cloud-url', (_event, cloudUrl) => {
     if (!syncEngine) throw new Error('Cloud sync engine is not active.')
     syncEngine.setCloudUrl(String(cloudUrl ?? ''))

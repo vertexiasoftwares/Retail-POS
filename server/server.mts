@@ -292,7 +292,7 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
   registerBranchesRoutes(app, db, auth, syncServer)
   registerSystemRoutes(app, db, auth, syncServer, backups, options.licenseClient, options.cloudLicenseClient)
   registerCounterRoutes(app, db, auth, syncServer)
-  registerSyncRoutes(app, db, auth, options.syncController)
+  registerSyncRoutes(app, db, auth, options.syncController, options.cloudLicenseClient)
 
   // 7. Catch-all for undefined /api/* routes (returns structured JSON 404)
   app.all('/api/*', async (request, reply) => {

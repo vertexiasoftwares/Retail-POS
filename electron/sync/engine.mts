@@ -204,6 +204,14 @@ export class HybridSyncEngine implements SyncController {
     if (!this.verifyLocalOwner) {
       throw new Error('Local Owner verification handler is not configured.')
     }
+    const cleanReceipt = String(input.licenseReceipt || '').trim()
+    const cleanInstallationId = String(input.installationId || '').trim()
+    if (!cleanReceipt) {
+      throw new Error('A valid Vertexia license receipt is required before Cloud Activation. Activate your license first.')
+    }
+    if (!cleanInstallationId) {
+      throw new Error('Installation ID is missing. Restart the application and try again.')
+    }
 
     const targetUrl = input.cloudUrl ? this.setCloudUrl(input.cloudUrl) : validateCloudApiUrl(this.cloudUrl)
     this.cloudUrl = targetUrl
@@ -212,7 +220,18 @@ export class HybridSyncEngine implements SyncController {
     try {
       const owner = await this.verifyLocalOwner(input.username, password)
       const shopUuid = getShopUuid(this.db)
-      const idempotencyKey = randomUUID()
+      const tokenHash = createHash('sha256').update(String(input.bootstrapAuthToken || '').trim()).digest('hex')
+      let idempotencyKey: string = randomUUID()
+      const pendingRaw = getSyncStateValue(this.db, 'pending_bootstrap_idem', '')
+      if (pendingRaw) {
+        try {
+          const parsed = JSON.parse(pendingRaw) as { tokenHash?: string; idempotencyKey?: string }
+          if (parsed.tokenHash === tokenHash && parsed.idempotencyKey) {
+            idempotencyKey = parsed.idempotencyKey
+          }
+        } catch { }
+      }
+      setSyncStateValue(this.db, 'pending_bootstrap_idem', JSON.stringify({ tokenHash, idempotencyKey }), this.now().toISOString())
       const keypair = this.getOrCreateDeviceKeypair()
 
       const chRes = await this.fetchImpl(`${this.cloudUrl}/api/v1/auth/bootstrap-challenge`, {
@@ -234,7 +253,7 @@ export class HybridSyncEngine implements SyncController {
         try {
           const err = (await chRes.json()) as { message?: string }
           if (err?.message) msg = err.message
-        } catch {}
+        } catch { }
         throw new Error(msg)
       }
       const chJson = (await chRes.json()) as { challengeId: string; nonce: string }
@@ -278,7 +297,7 @@ export class HybridSyncEngine implements SyncController {
         try {
           const err = (await bootRes.json()) as { message?: string }
           if (err?.message) msg = err.message
-        } catch {}
+        } catch { }
         throw new Error(msg)
       }
       const bootJson = (await bootRes.json()) as { nodeSecret?: string }
@@ -290,6 +309,7 @@ export class HybridSyncEngine implements SyncController {
         throw new Error('Secure credential encryption returned an invalid payload.')
       }
       setSyncStateValue(this.db, 'cloud_node_secret', encrypted, this.now().toISOString())
+      this.db.prepare("DELETE FROM sync_state WHERE key = 'pending_bootstrap_idem'").run()
       this.hmacSecret = bootJson.nodeSecret
       this.registered = true
 
@@ -331,7 +351,7 @@ export class HybridSyncEngine implements SyncController {
         try {
           const parsed = JSON.parse(r.allowed_tabs)
           if (Array.isArray(parsed)) allowedTabs = parsed.map(String)
-        } catch {}
+        } catch { }
       }
       return {
         localUserId: String(r.user_id),
@@ -394,7 +414,7 @@ export class HybridSyncEngine implements SyncController {
       try {
         const errJson = (await loginRes.json()) as { message?: string }
         if (errJson?.message) msg = errJson.message
-      } catch {}
+      } catch { }
       throw new Error(msg)
     }
 
@@ -458,6 +478,14 @@ export class HybridSyncEngine implements SyncController {
   }
 
   status(): Record<string, unknown> {
+    let devicePubKeyFingerprint: string | null = null
+    if (this.apiMode === 'v1' && this.secretStore) {
+      try {
+        devicePubKeyFingerprint = this.getOrCreateDeviceKeypair().fingerprint
+      } catch {
+        devicePubKeyFingerprint = null
+      }
+    }
     return {
       enabled: this.isConfigured(),
       running: this.running,
@@ -465,6 +493,7 @@ export class HybridSyncEngine implements SyncController {
       registered: this.registered,
       linked: Boolean(this.hmacSecret),
       secureStorageAvailable: Boolean(this.secretStore),
+      devicePubKeyFingerprint,
       cloudUrl: this.cloudUrl || DEFAULT_CLOUD_API_URL,
       defaultCloudUrl: DEFAULT_CLOUD_API_URL,
       lastSuccessAt: this.lastSuccessAt,
@@ -764,17 +793,17 @@ export class HybridSyncEngine implements SyncController {
         const res =
           this.apiMode === 'v1'
             ? await this.fetchImpl(`${this.cloudUrl}/api/v1/sync/pull`, {
-                method: 'POST',
-                headers: this.signHeaders(shopUuid, pullBody),
-                body: pullBody,
-              })
+              method: 'POST',
+              headers: this.signHeaders(shopUuid, pullBody),
+              body: pullBody,
+            })
             : await this.fetchImpl(
-                `${this.cloudUrl}/api/cloud/sync/pull?sinceCloudSeq=${lastPulled}&limit=100`,
-                {
-                  method: 'GET',
-                  headers: this.signHeaders(shopUuid, ''),
-                },
-              )
+              `${this.cloudUrl}/api/cloud/sync/pull?sinceCloudSeq=${lastPulled}&limit=100`,
+              {
+                method: 'GET',
+                headers: this.signHeaders(shopUuid, ''),
+              },
+            )
         if (!res.ok) {
           throw new Error(`Cloud pull HTTP ${res.status}`)
         }

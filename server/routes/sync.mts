@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { VertexiaDatabase } from '../../electron/database/database.mjs'
 import type { AuthRepository } from '../../electron/database/auth.mjs'
 import { listOutboxSummary, retryFailedOutboxEvents } from '../../electron/sync/outbox.mjs'
+import type { CloudLicenseClient } from '../../electron/licensing/cloudClient.mjs'
 import { enforceAuth } from '../auth-guard.mjs'
 
 export interface SyncController {
@@ -17,14 +18,23 @@ export function registerSyncRoutes(
   db: VertexiaDatabase,
   auth: AuthRepository,
   syncController?: SyncController,
+  cloudLicenseClient?: CloudLicenseClient,
 ): void {
+  const resolveInstallationId = () => {
+    const row = db.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+    return String(row?.value || '')
+  }
+
   // GET /api/sync/status
   app.get('/api/sync/status', async (request, reply) => {
     const guarded = enforceAuth(request, reply, auth, db)
     if (!guarded) return
     const outbox = listOutboxSummary(db.connection)
+    const licenseInfo = cloudLicenseClient?.inspect()
     return {
       shopUuid: db.shopUuid,
+      installationId: resolveInstallationId(),
+      licenseId: licenseInfo?.license_id || null,
       ...outbox,
       engine: syncController ? syncController.status() : { enabled: false, mode: 'local_only' },
     }
@@ -108,12 +118,14 @@ export function registerSyncRoutes(
     }
     const body = (request.body ?? {}) as { username?: string; password?: string; bootstrapAuthToken?: string; licenseReceipt?: string; installationId?: string; cloudUrl?: string }
     try {
+      const licenseReceipt = String(body.licenseReceipt ?? '').trim() || cloudLicenseClient?.getSignedReceipt() || ''
+      const installationId = String(body.installationId ?? '').trim() || resolveInstallationId()
       const result = await syncController.bootstrapWithLocalOwner({
         username: String(body.username ?? ''),
         password: String(body.password ?? ''),
         bootstrapAuthToken: String(body.bootstrapAuthToken ?? ''),
-        licenseReceipt: String(body.licenseReceipt ?? ''),
-        installationId: String(body.installationId ?? ''),
+        licenseReceipt,
+        installationId,
         cloudUrl: body.cloudUrl ? String(body.cloudUrl) : undefined,
       })
       return { ...result, ...listOutboxSummary(db.connection), engine: syncController.status() }
