@@ -79,6 +79,25 @@ function createBootstrapMockPool() {
       const found = state.bootstrapChallenges.find(c => c.id === params[0] && c.shop_uuid === params[1])
       return { rows: found ? [{ ...found }] : [], rowCount: found ? 1 : 0 }
     }
+    if (q.startsWith('SELECT id, shop_uuid, shop_code, name FROM businesses WHERE shop_uuid =')) {
+      const found = state.businesses.find(b => b.shop_uuid === params[0])
+      return { rows: found ? [{ ...found }] : [], rowCount: found ? 1 : 0 }
+    }
+    if (q.startsWith('SELECT m.user_id, u.password_hash, m.role_code, m.is_active FROM business_memberships m JOIN users u')) {
+      const m = state.memberships.find(x => x.business_id === params[0] && String(x.username || '').toLowerCase() === String(params[1] || '').toLowerCase())
+      if (!m) return { rows: [], rowCount: 0 }
+      const u = state.users.find(x => x.id === m.user_id)
+      return { rows: u ? [{ user_id: m.user_id, password_hash: u.password_hash, role_code: m.role_code, is_active: m.is_active ?? true }] : [], rowCount: u ? 1 : 0 }
+    }
+    if (q.startsWith('SELECT id FROM devices WHERE business_id = $1 AND node_id = $2')) {
+      const d = state.devices.find(x => x.business_id === params[0] && x.node_id === params[1])
+      return { rows: d ? [{ id: d.id }] : [], rowCount: d ? 1 : 0 }
+    }
+    if (q.startsWith('UPDATE devices SET user_id = $1')) {
+      const d = state.devices.find(x => x.id === params[2])
+      if (d) { d.user_id = params[0]; d.node_secret_enc = params[1]; d.is_revoked = false }
+      return { rows: [], rowCount: d ? 1 : 0 }
+    }
     if (q.startsWith('SELECT id, shop_uuid, shop_code, name FROM businesses WHERE id =')) {
       const found = state.businesses.find(b => b.id === params[0])
       return { rows: found ? [{ ...found }] : [], rowCount: found ? 1 : 0 }
@@ -116,6 +135,7 @@ function createBootstrapMockPool() {
         role_code: 'OWNER',
         local_user_id: params[2],
         username: params[3],
+        is_active: true,
         security_version: 1,
       })
       return { rows: [], rowCount: 1 }
@@ -417,4 +437,87 @@ test('Option A trusted bootstrap: 3-factor proof, replay/binding checks, and enc
     ownerUsername,
   })
   assert.equal(badIssRes.status, 403)
+})
+
+test('Automatic Cloud Connect creates shop on first claim and authenticates existing shop without Bootstrap Token', async () => {
+  const pool = createBootstrapMockPool()
+  const { publicKey: vertexiaPub, privateKey: vertexiaPriv } = generateKeyPairSync('ed25519')
+  const { publicKey: devicePub, privateKey: devicePriv } = generateKeyPairSync('ed25519')
+
+  process.env.VERTEXIA_RECEIPT_PUBLIC_KEY = vertexiaPub.export({ type: 'spki', format: 'pem' }).toString()
+  process.env.VERTEXIA_CLOUD_MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+
+  const shopUuid = randomUUID()
+  const installationId = `inst-auto-${randomUUID()}`
+  const licenseId = `lic-auto-${randomUUID()}`
+  const nodeId = `node-auto-${randomUUID()}`
+  const ownerUsername = 'auto_owner'
+
+  const receipt = signEnvelope(
+    {
+      version: 1,
+      product: 'retail-pos',
+      licenseId,
+      installationId,
+      planCode: 'PRO',
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    },
+    vertexiaPriv,
+  )
+
+  const ts1 = Date.now()
+  const canonical1 = `v1:auto-connect:${shopUuid}:${nodeId}:${ownerUsername}:${ts1}`
+  const sig1 = sign(null, Buffer.from(canonical1, 'utf8'), devicePriv).toString('base64url')
+
+  const firstRes = await callAuth(pool, 'auto-connect', {
+    shopUuid,
+    nodeId,
+    installationId,
+    devicePublicKeyPem: devicePub.export({ type: 'spki', format: 'pem' }).toString(),
+    licenseReceipt: receipt,
+    timestamp: ts1,
+    signature: sig1,
+    business: { name: 'Auto Connect Mart', city: 'Islamabad' },
+    owner: { localUserId: 'usr-auto-1', fullName: 'Auto Owner', username: ownerUsername, password: 'AutoPass#2026' },
+  })
+  assert.equal(firstRes.status, 200)
+  assert.equal(firstRes.json.existingShop, false)
+  assert.ok(firstRes.json.nodeSecret)
+
+  // Re-connect with wrong password must fail (401)
+  const tsBad = Date.now()
+  const canonicalBad = `v1:auto-connect:${shopUuid}:${nodeId}:${ownerUsername}:${tsBad}`
+  const sigBad = sign(null, Buffer.from(canonicalBad, 'utf8'), devicePriv).toString('base64url')
+  const badRes = await callAuth(pool, 'auto-connect', {
+    shopUuid,
+    nodeId,
+    installationId,
+    devicePublicKeyPem: devicePub.export({ type: 'spki', format: 'pem' }).toString(),
+    licenseReceipt: receipt,
+    timestamp: tsBad,
+    signature: sigBad,
+    business: { name: 'Auto Connect Mart', city: 'Islamabad' },
+    owner: { localUserId: 'usr-auto-1', fullName: 'Auto Owner', username: ownerUsername, password: 'WrongPassword' },
+  })
+  assert.equal(badRes.status, 401)
+
+  // Re-connect with matching Owner password succeeds as existingShop: true
+  const ts2 = Date.now()
+  const canonical2 = `v1:auto-connect:${shopUuid}:${nodeId}:${ownerUsername}:${ts2}`
+  const sig2 = sign(null, Buffer.from(canonical2, 'utf8'), devicePriv).toString('base64url')
+  const secondRes = await callAuth(pool, 'auto-connect', {
+    shopUuid,
+    nodeId,
+    installationId,
+    devicePublicKeyPem: devicePub.export({ type: 'spki', format: 'pem' }).toString(),
+    licenseReceipt: receipt,
+    timestamp: ts2,
+    signature: sig2,
+    business: { name: 'Auto Connect Mart', city: 'Islamabad' },
+    owner: { localUserId: 'usr-auto-1', fullName: 'Auto Owner', username: ownerUsername, password: 'AutoPass#2026' },
+  })
+  assert.equal(secondRes.status, 200)
+  assert.equal(secondRes.json.existingShop, true)
+  assert.ok(secondRes.json.nodeSecret)
 })

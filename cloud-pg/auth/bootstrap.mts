@@ -586,3 +586,196 @@ export async function completeShopBootstrap(
     }
   }, pool)
 }
+
+export async function autoConnectShop(
+  pool: Pool,
+  input: {
+    shopUuid?: unknown
+    nodeId?: unknown
+    installationId?: unknown
+    devicePublicKeyPem?: unknown
+    deviceName?: unknown
+    appVersion?: unknown
+    platform?: unknown
+    licenseReceipt?: unknown
+    timestamp?: unknown
+    signature?: unknown
+    business?: { name?: unknown; city?: unknown; phone?: unknown; shopCode?: unknown; allowNegativeStock?: unknown }
+    owner?: { localUserId?: unknown; fullName?: unknown; username?: unknown; password?: unknown; email?: unknown }
+  },
+): Promise<{
+  ok: true
+  existingShop: boolean
+  business: { id: string; shopUuid: string; shopCode: string | null; name: string }
+  nodeId: string
+  nodeSecret: string
+}> {
+  const shopUuid = normalizeUuid(input.shopUuid, 'shopUuid')
+  const nodeId = String(input.nodeId || '').trim()
+  const installationId = String(input.installationId || '').trim()
+  const devicePubPem = String(input.devicePublicKeyPem || '').trim()
+  const ownerUsername = normalizeUsername(input.owner?.username)
+  const ownerLocalUserId = String(input.owner?.localUserId || '').trim()
+  const ownerFullName = String(input.owner?.fullName || '').trim()
+  const ownerPassword = String(input.owner?.password || '')
+  const ownerEmail = input.owner?.email ? String(input.owner.email).trim().toLowerCase() : null
+  const businessName = String(input.business?.name || '').trim()
+  const timestamp = Number(input.timestamp ?? 0)
+  const signature = String(input.signature || '').trim()
+
+  if (!nodeId || !installationId || !ownerLocalUserId || !ownerFullName || !businessName || !signature) {
+    throw new AuthError(400, 'ValidationError', 'Missing required auto-connect fields.')
+  }
+  if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 5 * 60_000) {
+    throw new AuthError(401, 'ExpiredRequest', 'Auto-connect request timestamp expired.')
+  }
+  if (ownerPassword.length < 4 || ownerPassword.length > 128) {
+    throw new AuthError(400, 'InvalidPassword', 'Owner password must be 4-128 characters.')
+  }
+
+  computePublicKeyFingerprint(devicePubPem)
+  const receipt = verifyLicenseOrTrialReceipt(String(input.licenseReceipt || ''), installationId)
+
+  const canonical = `v1:auto-connect:${shopUuid}:${nodeId}:${ownerUsername}:${timestamp}`
+  const sigValid = verify(null, Buffer.from(canonical, 'utf8'), createPublicKey(devicePubPem), Buffer.from(signature, 'base64url'))
+  if (!sigValid) {
+    throw new AuthError(401, 'InvalidDeviceSignature', 'Device Ed25519 signature verification failed.')
+  }
+
+  const { verifyPassword } = await import('./crypto.mjs')
+
+  return withPgTransaction(async client => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [shopUuid])
+
+    const revLic = await client.query('SELECT 1 FROM revoked_licenses WHERE license_id = $1 LIMIT 1', [receipt.licenseId])
+    if ((revLic.rowCount ?? 0) > 0) {
+      throw new AuthError(403, 'LicenseRevoked', 'This Vertexia license has been revoked.')
+    }
+
+    const existingBiz = await client.query<{ id: string; shop_uuid: string; shop_code: string | null; name: string }>(
+      'SELECT id, shop_uuid, shop_code, name FROM businesses WHERE shop_uuid = $1 LIMIT 1',
+      [shopUuid],
+    )
+
+    let biz = existingBiz.rows[0]
+    let userId = ''
+    const existingShop = Boolean(biz)
+
+    if (biz) {
+      // Existing Cloud shop: verify submitted Owner username & password against Cloud scrypt-v1 verifier
+      const ownerRes = await client.query<{ user_id: string; password_hash: string; role_code: string; is_active: boolean }>(
+        `SELECT m.user_id, u.password_hash, m.role_code, m.is_active
+         FROM business_memberships m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.business_id = $1 AND LOWER(m.username) = $2
+         LIMIT 1`,
+        [biz.id, ownerUsername],
+      )
+      const ownerRow = ownerRes.rows[0]
+      if (!ownerRow || ownerRow.role_code !== 'OWNER' || !ownerRow.is_active || !(await verifyPassword(ownerPassword, ownerRow.password_hash))) {
+        throw new AuthError(401, 'InvalidCredentials', 'Owner credentials do not match the existing Cloud shop.')
+      }
+      userId = ownerRow.user_id
+    } else {
+      const passwordHash = await hashPassword(ownerPassword)
+      const shopCode = input.business?.shopCode ? String(input.business.shopCode).trim().toUpperCase().slice(0, 32) : null
+      const bizRes = await client.query<{ id: string; shop_uuid: string; shop_code: string | null; name: string }>(
+        `INSERT INTO businesses (shop_uuid, shop_code, name, city, phone, currency, timezone, allow_negative_stock)
+         VALUES ($1, $2, $3, $4, $5, 'PKR', 'Asia/Karachi', $6)
+         RETURNING id, shop_uuid, shop_code, name`,
+        [
+          shopUuid,
+          shopCode,
+          businessName.slice(0, 120),
+          String(input.business?.city || '').trim().slice(0, 80),
+          String(input.business?.phone || '').trim().slice(0, 40),
+          Boolean(input.business?.allowNegativeStock),
+        ],
+      )
+      biz = bizRes.rows[0]
+
+      await client.query(
+        `INSERT INTO counters (business_id, id, counter_number, name, status)
+         VALUES ($1, 'counter-1', 1, 'Main Counter', 'active')
+         ON CONFLICT (business_id, id) DO NOTHING`,
+        [biz.id],
+      )
+
+      const userRes = await client.query<{ id: string }>(
+        `INSERT INTO users (email, full_name, password_hash, is_active, email_verified)
+         VALUES ($1, $2, $3, TRUE, FALSE)
+         RETURNING id`,
+        [ownerEmail, ownerFullName.slice(0, 100), passwordHash],
+      )
+      userId = userRes.rows[0].id
+
+      await client.query(
+        `INSERT INTO business_memberships (
+           business_id, user_id, role_code, local_user_id, username, security_version, profile_revision, is_active, credential_version
+         ) VALUES ($1, $2, 'OWNER', $3, $4, 1, 1, TRUE, 1)`,
+        [biz.id, userId, ownerLocalUserId, ownerUsername],
+      )
+    }
+
+    const nodeSecret = generatePerNodeSecret()
+    const encryptedSecret = encryptNodeSecret(nodeSecret)
+    const existingDev = await client.query<{ id: string }>(
+      'SELECT id FROM devices WHERE business_id = $1 AND node_id = $2 LIMIT 1',
+      [biz.id, nodeId],
+    )
+    let deviceId: string
+    if (existingDev.rows[0]) {
+      deviceId = existingDev.rows[0].id
+      await client.query(
+        `UPDATE devices
+         SET user_id = $1, is_revoked = FALSE, node_secret_enc = $2, credential_issued_at = NOW(), last_seen_at = NOW()
+         WHERE id = $3`,
+        [userId, encryptedSecret, deviceId],
+      )
+    } else {
+      const devRes = await client.query<{ id: string }>(
+        `INSERT INTO devices (
+           business_id, user_id, device_type, device_name, node_id, platform, app_version,
+           is_revoked, node_secret_enc, credential_issued_at, last_seen_at
+         ) VALUES ($1, $2, 'desktop_pos', $3, $4, $5, $6, FALSE, $7, NOW(), NOW())
+         RETURNING id`,
+        [
+          biz.id,
+          userId,
+          String(input.deviceName || 'Shop Main PC').trim().slice(0, 100) || 'Shop Main PC',
+          nodeId,
+          String(input.platform || 'win32').trim().slice(0, 60),
+          String(input.appVersion || '1.0.0').trim().slice(0, 30),
+          encryptedSecret,
+        ],
+      )
+      deviceId = devRes.rows[0].id
+    }
+
+    await client.query(
+      `INSERT INTO sync_checkpoints (business_id, node_id, last_sync_at, status, updated_at)
+       VALUES ($1, $2, NOW(), 'active', NOW())
+       ON CONFLICT (business_id, node_id) DO UPDATE SET status = 'active', updated_at = NOW()`,
+      [biz.id, nodeId],
+    )
+
+    await client.query(
+      `INSERT INTO audit_logs (business_id, actor_user_id, device_id, category, action, target_id, metadata)
+       VALUES ($1, $2, $3, 'Security', 'auth.auto_connect_shop', $4, $5::jsonb)`,
+      [biz.id, userId, deviceId, biz.id, JSON.stringify({ nodeId, existingShop })],
+    )
+
+    return {
+      ok: true,
+      existingShop,
+      business: {
+        id: biz.id,
+        shopUuid: biz.shop_uuid,
+        shopCode: biz.shop_code,
+        name: biz.name,
+      },
+      nodeId,
+      nodeSecret,
+    }
+  }, pool)
+}

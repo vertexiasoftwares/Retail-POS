@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { VertexiaDatabase } from '../../electron/database/database.mjs';
 import type { AuthRepository } from '../../electron/database/auth.mjs';
 import type { RealtimeSyncServer } from '../websocket.mjs';
+import type { SyncController } from './sync.mjs';
+import type { CloudLicenseClient } from '../../electron/licensing/cloudClient.mjs';
 import type {
   BusinessSetupInput,
   BusinessUpdateInput,
@@ -22,7 +24,9 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   db: VertexiaDatabase,
   auth: AuthRepository,
-  sync?: RealtimeSyncServer
+  sync?: RealtimeSyncServer,
+  syncController?: SyncController,
+  cloudLicenseClient?: CloudLicenseClient,
 ): void {
   // POST /api/auth/login
   app.post('/api/auth/login', async (request, reply) => {
@@ -43,6 +47,24 @@ export function registerAuthRoutes(
       const { token, session } = await auth.loginWithToken(body.username, body.password, counterId, request.ip);
       const secure = isSecureRequest(request);
       setSessionCookie(reply, token, secure);
+      if (
+        session.role === 'Owner' &&
+        syncController?.autoConnectWithLocalOwner &&
+        !syncController.status().linked &&
+        cloudLicenseClient?.getSignedReceipt()
+      ) {
+        const instRow = db.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined;
+        const installationId = String(instRow?.value || '');
+        const receipt = cloudLicenseClient.getSignedReceipt() || '';
+        if (installationId && receipt) {
+          void syncController.autoConnectWithLocalOwner({
+            username: body.username,
+            password: body.password,
+            licenseReceipt: receipt,
+            installationId,
+          }).catch(() => {});
+        }
+      }
       return {
         ok: true,
         session: {

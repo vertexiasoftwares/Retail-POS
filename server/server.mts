@@ -279,7 +279,7 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
   }
 
   // 6. Register Modular Business Routes
-  registerAuthRoutes(app, db, auth, syncServer)
+  registerAuthRoutes(app, db, auth, syncServer, options.syncController, options.cloudLicenseClient)
   registerDashboardRoutes(app, db, auth, syncServer)
   registerPosRoutes(app, db, auth, syncServer)
   registerProductsRoutes(app, db, auth, syncServer)

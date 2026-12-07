@@ -87,7 +87,10 @@ const REMOTE_CHANNEL_PERMISSIONS: Record<string, Permission> = {
   'auth:list-users': 'users.manage',
   'auth:create-user': 'users.manage',
   'auth:update-user': 'users.manage',
+  'auth:delete-user': 'users.manage',
   'auth:reset-password': 'users.manage',
+  'auth:verify-password': 'settings.manage',
+  'auth:update-business': 'settings.manage',
   'sync:get-status': 'settings.manage',
 }
 
@@ -296,15 +299,15 @@ export class CloudRemoteSessionManager {
       case 'auth:list-users': {
         const data = await this.requestJson<{ staff: any[] }>('/api/v1/pos/staff')
         return (data.staff || []).map((u): StaffUser => ({
-          id: String(u.userId || u.id),
-          name: String(u.fullName || u.name || ''),
+          id: String(u.userId || u.user_id || u.id),
+          name: String(u.fullName || u.full_name || u.name || ''),
           username: u.username ? String(u.username) : null,
-          role: mapCloudRole(String(u.role || 'CASHIER')),
-          isActive: Boolean(u.isActive),
+          role: mapCloudRole(String(u.role || u.role_code || 'CASHIER')),
+          isActive: Boolean(u.isActive ?? u.is_active ?? true),
           hasLogin: Boolean(u.username),
           branchIds: [branchId],
-          mustChangePassword: Boolean(u.mustChangePassword),
-          allowedTabs: Array.isArray(u.allowedTabs) ? u.allowedTabs.map(String) : undefined,
+          mustChangePassword: Boolean(u.mustChangePassword ?? u.must_change_password),
+          allowedTabs: Array.isArray(u.allowedTabs ?? u.allowed_tabs) ? (u.allowedTabs ?? u.allowed_tabs).map(String) : undefined,
         }))
       }
 
@@ -357,6 +360,47 @@ export class CloudRemoteSessionManager {
           },
         )
         return { ok: true, temporaryPassword: out.temporaryPassword, expiresAt: out.expiresAt }
+      }
+
+      case 'auth:delete-user': {
+        const userId = String(args[0] || '')
+        await this.requestJson('/api/v1/auth/staff-update', {
+          method: 'POST',
+          body: JSON.stringify({
+            targetUserId: userId,
+            isActive: false,
+          }),
+        })
+        return { ok: true }
+      }
+
+      case 'auth:verify-password': {
+        const password = String(args[0] ?? '')
+        await this.requestJson('/api/v1/auth/verify-password', {
+          method: 'POST',
+          body: JSON.stringify({ password }),
+        })
+        return { ok: true }
+      }
+
+      case 'auth:update-business': {
+        const input = (args[0] ?? {}) as { businessName?: string; branchAddress?: string; branchPhone?: string; allowNegativeStock?: boolean }
+        const out = await this.requestJson<{ ok: boolean; businessName?: string }>(
+          '/api/v1/pos/business',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              businessName: input.businessName,
+              branchAddress: input.branchAddress,
+              branchPhone: input.branchPhone,
+              allowNegativeStock: input.allowNegativeStock,
+            }),
+          },
+        )
+        if (out.businessName) {
+          s.session = { ...s.session, businessName: out.businessName }
+        }
+        return s.session
       }
 
       case 'branches:list':

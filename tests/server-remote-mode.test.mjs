@@ -33,7 +33,7 @@ function createCloudPool() {
     syncEvents: [],
     syncCounters: new Map(),
     rolePermissions: new Map([
-      ['OWNER', ['dashboard.read', 'pos.sell', 'sales.read', 'sales.return', 'products.read', 'products.manage', 'stock.adjust', 'purchases.receive', 'customers.read', 'customers.create', 'customers.collect', 'suppliers.pay', 'expenses.read', 'expenses.manage', 'shifts.open', 'shifts.read', 'shifts.close', 'reports.read', 'reports.profit', 'users.manage', 'counters.read', 'sync.read']],
+      ['OWNER', ['dashboard.read', 'pos.sell', 'sales.read', 'sales.return', 'products.read', 'products.manage', 'stock.adjust', 'purchases.receive', 'customers.read', 'customers.create', 'customers.collect', 'suppliers.pay', 'expenses.read', 'expenses.manage', 'shifts.open', 'shifts.read', 'shifts.close', 'reports.read', 'reports.profit', 'users.manage', 'settings.manage', 'counters.read', 'sync.read']],
     ]),
   }
 
@@ -130,6 +130,50 @@ function createCloudPool() {
     if (q.includes('FROM customer_receipts r JOIN customers c')) {
       const r = state.customerReceipts.find(x => x.business_id === params[0] && x.id === params[1])
       return { rows: r ? [r] : [], rowCount: r ? 1 : 0 }
+    }
+    if (q.startsWith('SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE')) {
+      const u = state.users.find(x => x.id === params[0] && x.is_active)
+      return { rows: u ? [{ password_hash: u.password_hash }] : [], rowCount: u ? 1 : 0 }
+    }
+    if (q.startsWith('UPDATE businesses SET name = COALESCE($2, name)')) {
+      const b = state.businesses.find(x => x.id === params[0])
+      if (!b) return { rows: [], rowCount: 0 }
+      if (params[1] != null) b.name = params[1]
+      if (params[2] != null) b.city = params[2]
+      if (params[3] != null) b.phone = params[3]
+      return { rows: [{ name: b.name, city: b.city ?? '', phone: b.phone ?? '', allow_negative_stock: true }], rowCount: 1 }
+    }
+    if (q.startsWith('SELECT u.id AS user_id, u.full_name, u.email, m.role_code')) {
+      const rows = state.memberships.filter(m => m.business_id === params[0]).map(m => {
+        const u = state.users.find(x => x.id === m.user_id)
+        return {
+          user_id: u.id,
+          full_name: u.full_name,
+          email: u.email,
+          role_code: m.role_code,
+          username: m.username,
+          local_user_id: m.local_user_id ?? u.id,
+          allowed_tabs: m.allowed_tabs,
+          is_active: m.is_active,
+          security_version: m.security_version,
+          must_change_password: m.must_change_password,
+        }
+      })
+      return { rows, rowCount: rows.length }
+    }
+    if (q.startsWith('SELECT role_code, is_active, COALESCE(security_version')) {
+      const m = state.memberships.find(x => x.business_id === params[0] && x.user_id === params[1])
+      return { rows: m ? [{ role_code: m.role_code, is_active: m.is_active, security_version: m.security_version }] : [], rowCount: m ? 1 : 0 }
+    }
+    if (q.startsWith('UPDATE business_memberships SET role_code = COALESCE($1, role_code)')) {
+      const m = state.memberships.find(x => x.user_id === params[3] && x.business_id === params[4])
+      if (m) {
+        if (params[0] != null) m.role_code = params[0]
+        if (params[1] != null) m.is_active = params[1]
+        m.security_version += 1
+        m.credential_version = m.security_version
+      }
+      return { rows: [{ security_version: m?.security_version ?? 2 }], rowCount: m ? 1 : 0 }
     }
     if (q.startsWith('INSERT INTO sales')) { state.sales.push({ business_id: params[0], id: params[1], invoice_number: params[2], customer_name: params[8], total_paisa: params[12], completed_at: params[15], status: 'completed', items: JSON.parse(params[14]) }); return { rows: [], rowCount: 1 } }
     throw new Error(`Unhandled SQL: ${q}`)
@@ -366,6 +410,44 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
       body: JSON.stringify({ branchId: 'branch-main' }),
     })
     assert.equal(staleAfterRestart.status, 401)
+
+    // Verify Remote Mode Settings (verify-password, update-business) & Staff Delete on srv2
+    const relogin = await fetch(`${baseUrl2}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'owner.cloud', password: 'CloudPass#2026' }),
+    })
+    assert.equal(relogin.status, 200)
+    const reloginCookie = (relogin.headers.get('set-cookie') || '').split(';')[0]
+
+    const verifyOk = await fetch(`${baseUrl2}/api/auth/verify-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: reloginCookie },
+      body: JSON.stringify({ password: 'CloudPass#2026' }),
+    })
+    assert.equal(verifyOk.status, 200)
+
+    const updateBiz = await fetch(`${baseUrl2}/api/auth/update-business`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: reloginCookie },
+      body: JSON.stringify({ businessName: 'Remote Updated Mart' }),
+    })
+    assert.equal(updateBiz.status, 200)
+    const updateBizBody = await updateBiz.json()
+    assert.equal(updateBizBody.session.businessName, 'Remote Updated Mart')
+
+    const staffListRes = await fetch(`${baseUrl2}/api/auth/users`, {
+      headers: { cookie: reloginCookie },
+    })
+    const staffListJson = await staffListRes.json()
+    const cashier = staffListJson.find(u => u.username === 'staff.ali')
+    assert.ok(cashier)
+
+    const deleteStaff = await fetch(`${baseUrl2}/api/auth/users/${encodeURIComponent(cashier.id)}`, {
+      method: 'DELETE',
+      headers: { cookie: reloginCookie },
+    })
+    assert.equal(deleteStaff.status, 200)
     freshDb.close()
 
     // 2. Existing Main Shop PC (needsSetup === false) continues using local SQLite + LAN counters!

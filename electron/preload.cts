@@ -128,6 +128,8 @@ const api: VertexiaDesktopApi = {
     linkCloud: (input: { email: string; password: string; cloudUrl?: string }) => ipcRenderer.invoke('sync:link-cloud', input),
     bootstrapCloud: (input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) =>
       ipcRenderer.invoke('sync:bootstrap-cloud', input),
+    autoConnect: (input: { username: string; password: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) =>
+      ipcRenderer.invoke('sync:auto-connect', input),
     trigger: () => ipcRenderer.invoke('sync:trigger'),
     retryFailed: () => ipcRenderer.invoke('sync:retry-failed'),
   },

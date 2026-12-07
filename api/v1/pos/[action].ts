@@ -25,6 +25,7 @@ import {
   listRemoteSuppliers,
   openRemoteShift,
   payRemoteSupplier,
+  updateRemoteBusinessProfile,
   upsertRemoteCustomer,
   upsertRemoteProduct,
   upsertRemoteSupplier,
@@ -257,6 +258,13 @@ export async function handlePosAction(
       const principal = await requireCloudAuth(req, { permission: 'users.manage', pool })
       const body = await readJsonBody<any>(req)
       sendJson(res, 201, await createRemoteStaffMember(pool, principal, body))
+      return
+    }
+
+    if (action === 'business' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { permission: 'settings.manage', pool })
+      const body = await readJsonBody<any>(req)
+      sendJson(res, 200, await updateRemoteBusinessProfile(pool, principal, body))
       return
     }
 

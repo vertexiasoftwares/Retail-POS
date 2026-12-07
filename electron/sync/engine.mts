@@ -326,6 +326,108 @@ export class HybridSyncEngine implements SyncController {
     }
   }
 
+  async autoConnectWithLocalOwner(input: {
+    username: string
+    password: string
+    licenseReceipt: string
+    installationId: string
+    cloudUrl?: string
+  }): Promise<{ ok: true; existingShop: boolean; shopUuid: string; nodeId: string; cloudUrl: string; provisionedStaff: Record<string, unknown> }> {
+    if (this.apiMode !== 'v1') {
+      throw new Error('Automatic Cloud connect is only supported in V1 mode.')
+    }
+    if (!this.secretStore) {
+      throw new Error('OS-backed secure credential storage (safeStorage) is unavailable. Cannot connect POS node.')
+    }
+    if (!this.verifyLocalOwner) {
+      throw new Error('Local Owner verification handler is not configured.')
+    }
+    const cleanReceipt = String(input.licenseReceipt || '').trim()
+    const cleanInstallationId = String(input.installationId || '').trim()
+    if (!cleanReceipt) {
+      throw new Error('A valid Vertexia license receipt is required before Cloud connection.')
+    }
+    if (!cleanInstallationId) {
+      throw new Error('Installation ID is missing. Restart the application and try again.')
+    }
+
+    const targetUrl = input.cloudUrl ? this.setCloudUrl(input.cloudUrl) : validateCloudApiUrl(this.cloudUrl)
+    this.cloudUrl = targetUrl
+
+    let password = String(input.password || '')
+    try {
+      const owner = await this.verifyLocalOwner(input.username, password)
+      const shopUuid = getShopUuid(this.db).toLowerCase()
+      const keypair = this.getOrCreateDeviceKeypair()
+      const timestamp = this.now().getTime()
+      const ownerUsername = owner.username.trim().toLowerCase()
+      const canonical = `v1:auto-connect:${shopUuid}:${this.nodeId}:${ownerUsername}:${timestamp}`
+      const signature = sign(null, Buffer.from(canonical, 'utf8'), keypair.privateKeyPem).toString('base64url')
+
+      const biz = this.db.prepare('SELECT name FROM businesses ORDER BY created_at LIMIT 1').get() as { name?: string } | undefined
+      const branch = this.db.prepare('SELECT city FROM branches WHERE is_active=1 ORDER BY created_at LIMIT 1').get() as { city?: string } | undefined
+
+      const res = await this.fetchImpl(`${this.cloudUrl}/api/v1/auth/auto-connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          shopUuid,
+          nodeId: this.nodeId,
+          installationId: cleanInstallationId,
+          devicePublicKeyPem: keypair.publicKeyPem,
+          deviceName: 'Shop Main PC',
+          appVersion: this.appVersion,
+          platform: process.platform,
+          licenseReceipt: cleanReceipt,
+          timestamp,
+          signature,
+          business: {
+            name: biz?.name || 'Vertexia Retail POS',
+            city: branch?.city || '',
+          },
+          owner: {
+            localUserId: owner.userId,
+            fullName: owner.fullName,
+            username: owner.username,
+            password,
+          },
+        }),
+      })
+      if (!res.ok) {
+        let msg = `Automatic Cloud connection failed (HTTP ${res.status}).`
+        try {
+          const err = (await res.json()) as { message?: string }
+          if (err?.message) msg = err.message
+        } catch { }
+        throw new Error(msg)
+      }
+      const json = (await res.json()) as { nodeSecret?: string; existingShop?: boolean }
+      if (!json.nodeSecret) {
+        throw new Error('Auto-connect response missing per-node secret.')
+      }
+      const encrypted = this.secretStore.encrypt(json.nodeSecret)
+      if (!encrypted || !encrypted.startsWith('safeStorage:v1:') || encrypted === json.nodeSecret) {
+        throw new Error('Secure credential encryption returned an invalid payload.')
+      }
+      setSyncStateValue(this.db, 'cloud_node_secret', encrypted, this.now().toISOString())
+      this.db.prepare("DELETE FROM sync_state WHERE key = 'pending_bootstrap_idem'").run()
+      this.hmacSecret = json.nodeSecret
+      this.registered = true
+
+      const provisionedStaff = await this.provisionLocalStaff()
+      return {
+        ok: true,
+        existingShop: Boolean(json.existingShop),
+        shopUuid,
+        nodeId: this.nodeId,
+        cloudUrl: this.cloudUrl,
+        provisionedStaff,
+      }
+    } finally {
+      password = ''
+    }
+  }
+
   async provisionLocalStaff(): Promise<Record<string, unknown>> {
     if (!this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) {
       return { ok: false, skipped: true }

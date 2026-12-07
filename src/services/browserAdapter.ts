@@ -262,6 +262,7 @@ export function createBrowserAdapter(): VertexiaDesktopApi {
       setCloudUrl: async (cloudUrl: string) => apiClient.post('/sync/cloud-url', { cloudUrl }),
       linkCloud: async (input: { email: string; password: string; cloudUrl?: string }) => apiClient.post('/sync/link', input),
       bootstrapCloud: async (input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) => apiClient.post('/sync/bootstrap', input),
+      autoConnect: async (input: { username: string; password: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }) => apiClient.post('/sync/auto-connect', input),
       trigger: async () => apiClient.post('/sync/trigger', {}),
       retryFailed: async () => apiClient.post('/sync/retry-failed', {}),
     },

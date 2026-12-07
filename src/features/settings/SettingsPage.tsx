@@ -127,6 +127,7 @@ export default function SettingsPage(props: PageProps) {
   const [cloudOwnerUsername, setCloudOwnerUsername] = useState('')
   const [cloudOwnerPassword, setCloudOwnerPassword] = useState('')
   const [bootstrapAuthToken, setBootstrapAuthToken] = useState('')
+  const [showAdvancedCloudSetup, setShowAdvancedCloudSetup] = useState(false)
 
   const refreshSyncStatus = useCallback(async () => {
     if (window.vertexia?.sync?.getStatus) {
@@ -157,6 +158,31 @@ export default function SettingsPage(props: PageProps) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleAutoConnectCloud = async () => {
+    if (!window.vertexia?.sync?.autoConnect) return
+    if (!cloudOwnerUsername.trim() || !cloudOwnerPassword) {
+      setError('Enter your Owner username and password.')
+      return
+    }
+    setSyncBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await window.vertexia.sync.autoConnect({
+        username: cloudOwnerUsername.trim(),
+        password: cloudOwnerPassword,
+        cloudUrl: cloudUrlInput.trim() || undefined,
+      })
+      await refreshSyncStatus()
+      setNotice('Cloud Sync connected and Shop PC is now linked.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCloudOwnerPassword('')
       setSyncBusy(false)
     }
   }
@@ -1515,26 +1541,16 @@ export default function SettingsPage(props: PageProps) {
 
               <div style={cardStyle}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
-                  {syncStatus?.engine?.linked ? 'Cloud Activation (Linked)' : 'Cloud Activation'}
+                  {syncStatus?.engine?.linked ? 'Cloud Sync (Connected)' : 'Connect Cloud Sync'}
                 </h3>
                 <p style={{ fontSize: 13, color: '#475569', marginBottom: 14 }}>
                   {syncStatus?.engine?.linked
-                    ? 'This Shop PC is activated and linked using Windows DPAPI. Your local Owner username and password also work for Remote Owner login.'
-                    : 'Enter your existing local Owner username and password along with the one-time Bootstrap Authorization Token issued by Vertexia Support. Your local SQLite data, users, and Shop UUID are preserved.'}
+                    ? 'This Shop PC is connected to Vertexia Cloud. Your Owner username and password work across your authorized PCs.'
+                    : 'Enter your Owner username and password to connect this Shop PC to Vertexia Cloud. Your existing data and users are preserved.'}
                 </p>
-                {!syncStatus?.engine?.linked && syncStatus && (
-                  <div style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155', fontFamily: 'monospace' }}>
-                    <div><strong>Shop UUID:</strong> {syncStatus.shopUuid}</div>
-                    {syncStatus.installationId && <div><strong>Installation ID:</strong> {syncStatus.installationId}</div>}
-                    {syncStatus.licenseId && <div><strong>License ID:</strong> {syncStatus.licenseId}</div>}
-                    {syncStatus.engine?.devicePubKeyFingerprint && (
-                      <div style={{ wordBreak: 'break-all' }}><strong>Device Key Fingerprint:</strong> {syncStatus.engine.devicePubKeyFingerprint}</div>
-                    )}
-                  </div>
-                )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                   <label style={labelStyle}>
-                    Local Owner Username
+                    Owner Username
                     <input
                       type="text"
                       value={cloudOwnerUsername}
@@ -1544,44 +1560,94 @@ export default function SettingsPage(props: PageProps) {
                     />
                   </label>
                   <label style={labelStyle}>
-                    Local Owner Password
+                    Owner Password
                     <input
                       type="password"
                       value={cloudOwnerPassword}
                       onChange={e => setCloudOwnerPassword(e.target.value)}
-                      placeholder="Enter existing local Owner password"
+                      placeholder="Enter your Owner password"
                       style={inputStyle}
                     />
                   </label>
                 </div>
-                <label style={labelStyle}>
-                  Bootstrap Authorization Token (one-time, from Vertexia Support)
-                  <input
-                    type="password"
-                    value={bootstrapAuthToken}
-                    onChange={e => setBootstrapAuthToken(e.target.value)}
-                    placeholder="Paste one-time Vertexia Bootstrap Authorization Token"
-                    style={inputStyle}
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={syncBusy}
-                  onClick={() => void handleActivateCloud()}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: '#0f172a',
-                    color: '#ffffff',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: syncBusy ? 'not-allowed' : 'pointer',
-                    opacity: syncBusy ? 0.65 : 1,
-                  }}
-                >
-                  {syncBusy ? 'Activating...' : syncStatus?.engine?.linked ? 'Re-activate Cloud Sync' : 'Activate Cloud Sync'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => void handleAutoConnectCloud()}
+                    style={{
+                      padding: '10px 18px',
+                      borderRadius: 8,
+                      border: 'none',
+                      background: '#0f172a',
+                      color: '#ffffff',
+                      fontSize: 14,
+                      fontWeight: 600,
+                      cursor: syncBusy ? 'not-allowed' : 'pointer',
+                      opacity: syncBusy ? 0.65 : 1,
+                    }}
+                  >
+                    {syncBusy ? 'Connecting...' : syncStatus?.engine?.linked ? 'Reconnect Cloud Sync' : 'Connect Cloud Sync'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedCloudSetup(v => !v)}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#475569',
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showAdvancedCloudSetup ? 'Hide Advanced: Support Token' : 'Advanced: Manual Support Token'}
+                  </button>
+                </div>
+                {showAdvancedCloudSetup && (
+                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                    {syncStatus && (
+                      <div style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155', fontFamily: 'monospace' }}>
+                        <div><strong>Shop UUID:</strong> {syncStatus.shopUuid}</div>
+                        {syncStatus.installationId && <div><strong>Installation ID:</strong> {syncStatus.installationId}</div>}
+                        {syncStatus.licenseId && <div><strong>License ID:</strong> {syncStatus.licenseId}</div>}
+                        {syncStatus.engine?.devicePubKeyFingerprint && (
+                          <div style={{ wordBreak: 'break-all' }}><strong>Device Key Fingerprint:</strong> {syncStatus.engine.devicePubKeyFingerprint}</div>
+                        )}
+                      </div>
+                    )}
+                    <label style={labelStyle}>
+                      Bootstrap Authorization Token (one-time, from Vertexia Support)
+                      <input
+                        type="password"
+                        value={bootstrapAuthToken}
+                        onChange={e => setBootstrapAuthToken(e.target.value)}
+                        placeholder="Paste one-time Vertexia Bootstrap Authorization Token"
+                        style={inputStyle}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => void handleActivateCloud()}
+                      style={{
+                        padding: '9px 16px',
+                        borderRadius: 8,
+                        border: '1px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#0f172a',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: syncBusy ? 'not-allowed' : 'pointer',
+                        opacity: syncBusy ? 0.65 : 1,
+                      }}
+                    >
+                      {syncBusy ? 'Activating...' : 'Activate with Support Token'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

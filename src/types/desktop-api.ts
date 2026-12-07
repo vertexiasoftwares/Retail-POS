@@ -526,6 +526,7 @@ export type VertexiaDesktopApi = {
     setCloudUrl(cloudUrl: string): Promise<Record<string, unknown>>
     linkCloud(input: { email: string; password: string; cloudUrl?: string }): Promise<Record<string, unknown>>
     bootstrapCloud(input: { username: string; password: string; bootstrapAuthToken: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }): Promise<Record<string, unknown>>
+    autoConnect(input: { username: string; password: string; cloudUrl?: string; licenseReceipt?: string; installationId?: string }): Promise<Record<string, unknown>>
     trigger(): Promise<Record<string, unknown>>
     retryFailed(): Promise<Record<string, unknown>>
   }

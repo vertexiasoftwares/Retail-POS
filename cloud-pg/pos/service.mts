@@ -1069,6 +1069,42 @@ export async function getRemoteSaleDetail(pool: Pool, businessId: string, saleId
   return { ok: true, sale, items: Array.isArray(sale.items) ? sale.items : [] }
 }
 
+export async function updateRemoteBusinessProfile(
+  pool: Pool,
+  principal: AuthenticatedPrincipal,
+  input: { businessName?: string; branchAddress?: string; branchPhone?: string; allowNegativeStock?: boolean },
+) {
+  const businessName = input.businessName !== undefined ? String(input.businessName || '').trim().slice(0, 120) : undefined
+  const branchAddress = input.branchAddress !== undefined ? String(input.branchAddress || '').trim().slice(0, 200) : undefined
+  const branchPhone = input.branchPhone !== undefined ? String(input.branchPhone || '').trim().slice(0, 40) : undefined
+  const allowNegativeStock = typeof input.allowNegativeStock === 'boolean' ? input.allowNegativeStock : undefined
+
+  if (businessName !== undefined && businessName.length < 2) {
+    throw new AuthError(400, 'ValidationError', 'Business name must be at least 2 characters.')
+  }
+
+  const res = await pool.query<{ name: string; city: string | null; phone: string | null; allow_negative_stock: boolean }>(
+    `UPDATE businesses
+     SET name = COALESCE($2, name),
+         city = COALESCE($3, city),
+         phone = COALESCE($4, phone),
+         allow_negative_stock = COALESCE($5, allow_negative_stock),
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING name, city, phone, allow_negative_stock`,
+    [principal.businessId, businessName ?? null, branchAddress ?? null, branchPhone ?? null, allowNegativeStock ?? null],
+  )
+  const row = res.rows[0]
+  if (!row) throw new AuthError(404, 'BusinessNotFound', 'Business not found.')
+  return {
+    ok: true,
+    businessName: row.name,
+    branchAddress: row.city ?? '',
+    branchPhone: row.phone ?? '',
+    allowNegativeStock: Boolean(row.allow_negative_stock),
+  }
+}
+
 export async function listRemoteCounters(pool: Pool, businessId: string) {
   const res = await pool.query(
     'SELECT id, counter_number, name, status, last_seen_at FROM counters WHERE business_id = $1 ORDER BY counter_number ASC',

@@ -369,6 +369,24 @@ function registerIpc() {
     }
     const session = await auth!.login(username, password)
     restoreNotice = ''
+    if (
+      session.role === 'Owner' &&
+      syncEngine &&
+      !syncEngine.status().linked &&
+      cloudLicense?.getSignedReceipt()
+    ) {
+      const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+      const installationId = String(instRow?.value || '')
+      const receipt = cloudLicense.getSignedReceipt() || ''
+      if (installationId && receipt) {
+        void syncEngine.autoConnectWithLocalOwner({
+          username: String(username ?? ''),
+          password: String(password ?? ''),
+          licenseReceipt: receipt,
+          installationId,
+        }).catch(() => {})
+      }
+    }
     return session
   })
   handle('auth:logout', async () => {
@@ -382,7 +400,13 @@ function registerIpc() {
   handle('auth:list-users', () => auth!.listUsers())
   handle('auth:create-user', (_event, input) => auth!.createUser(input as StaffCreateInput))
   handle('auth:update-user', (_event, input) => auth!.updateUser(input as StaffUpdateInput))
-  handle('auth:delete-user', (_event, userId) => auth!.deleteUser(requiredId(userId)))
+  handle('auth:delete-user', (_event, userId) => {
+    if (remotePos.isActive()) {
+      remotePos.authorize('auth:delete-user')
+      return remotePos.handleChannel('auth:delete-user', [requiredId(userId)])
+    }
+    return auth!.deleteUser(requiredId(userId))
+  })
   handle('auth:reset-password', (_event, userId, password) => auth!.resetPassword(requiredId(userId), password as string))
   handle('auth:change-password', (_event, current, next) => {
     if (remotePos.isActive()) {
@@ -390,8 +414,20 @@ function registerIpc() {
     }
     return auth!.changePassword(current as string, next as string)
   })
-  handle('auth:verify-password', (_event, secret) => auth!.verifyCurrentPassword(secret as string))
-  handle('auth:update-business', (_event, input) => auth!.updateBusinessProfile(input as BusinessUpdateInput))
+  handle('auth:verify-password', (_event, secret) => {
+    if (remotePos.isActive()) {
+      remotePos.authorize('auth:verify-password')
+      return remotePos.handleChannel('auth:verify-password', [secret])
+    }
+    return auth!.verifyCurrentPassword(secret as string)
+  })
+  handle('auth:update-business', (_event, input) => {
+    if (remotePos.isActive()) {
+      remotePos.authorize('auth:update-business')
+      return remotePos.handleChannel('auth:update-business', [input])
+    }
+    return auth!.updateBusinessProfile(input as BusinessUpdateInput)
+  })
   handle('sync:get-status', () => {
     const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
     return {
@@ -444,6 +480,31 @@ function registerIpc() {
       username: String(req.username ?? ''),
       password: String(req.password ?? ''),
       bootstrapAuthToken: String(req.bootstrapAuthToken ?? ''),
+      licenseReceipt: receipt,
+      installationId,
+      cloudUrl: req.cloudUrl ? String(req.cloudUrl) : undefined,
+    })
+    return {
+      ...result,
+      ...listOutboxSummary(database!.connection),
+      engine: syncEngine.status(),
+    }
+  })
+  handle('sync:auto-connect', async (_event, input) => {
+    if (!syncEngine) throw new Error('Cloud sync engine is not active.')
+    const req = (input ?? {}) as {
+      username?: string
+      password?: string
+      cloudUrl?: string
+      licenseReceipt?: string
+      installationId?: string
+    }
+    const instRow = database!.connection.prepare("SELECT value FROM app_meta WHERE key='installation_id'").get() as { value?: string } | undefined
+    const receipt = req.licenseReceipt?.trim() || cloudLicense?.getSignedReceipt() || ''
+    const installationId = req.installationId?.trim() || String(instRow?.value || '')
+    const result = await syncEngine.autoConnectWithLocalOwner({
+      username: String(req.username ?? ''),
+      password: String(req.password ?? ''),
       licenseReceipt: receipt,
       installationId,
       cloudUrl: req.cloudUrl ? String(req.cloudUrl) : undefined,

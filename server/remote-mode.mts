@@ -75,6 +75,19 @@ const REMOTE_ROUTE_ALLOWLIST: RemoteRouteMapping[] = [
     channel: 'auth:reset-password',
     mapArgs: req => [bodyObj(req).userId, bodyObj(req).password],
   },
+  {
+    method: 'POST',
+    path: '/api/auth/verify-password',
+    channel: 'auth:verify-password',
+    mapArgs: req => [bodyObj(req).password],
+  },
+  {
+    method: 'POST',
+    path: '/api/auth/update-business',
+    channel: 'auth:update-business',
+    mapArgs: req => [bodyObj(req)],
+    mapResponse: res => ({ ok: true, session: sanitizeSessionForBrowser(res as AuthSession) }),
+  },
 
   // Dashboard
   { method: 'POST', path: '/api/dashboard/snapshot', channel: 'dashboard:get-snapshot', mapArgs: req => [bodyObj(req)] },
@@ -329,6 +342,20 @@ export function registerRemoteModeInterceptor(
           message: err?.message || 'Password could not be changed.',
           statusCode: 400,
         })
+      }
+    }
+
+    // Also support DELETE /api/auth/users/:id explicitly
+    if (request.method === 'DELETE' && pathname.startsWith('/api/auth/users/')) {
+      try {
+        remotePos.authorize('auth:delete-user')
+        const id = decodeURIComponent(pathname.slice('/api/auth/users/'.length))
+        const result = await remotePos.handleChannel('auth:delete-user', [id])
+        return reply.send(result)
+      } catch (err: any) {
+        const msg = err?.message || 'Operation failed.'
+        const code = /permission|Main PC/i.test(msg) ? 403 : 400
+        return reply.status(code).send({ error: 'RemoteModeError', message: msg, statusCode: code })
       }
     }
 

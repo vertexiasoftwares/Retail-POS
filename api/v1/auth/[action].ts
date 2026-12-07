@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 import {
+  autoConnectShop,
   completeShopBootstrap,
   issueBootstrapChallenge,
 } from '../../../cloud-pg/auth/bootstrap.mjs'
@@ -24,6 +25,7 @@ import {
   revokeUserSession,
 } from '../../../cloud-pg/auth/service.mjs'
 import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
+import { verifyPassword } from '../../../cloud-pg/auth/crypto.mjs'
 import { requireCloudAuth } from '../_lib/auth-middleware.js'
 import {
   applySecurityAndCors,
@@ -99,6 +101,13 @@ export async function handleAuthAction(
       return
     }
 
+    if (action === 'auto-connect' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const result = await autoConnectShop(pool, body)
+      sendJson(res, 200, result)
+      return
+    }
+
     if (action === 'login' && method === 'POST') {
       const body = await readJsonBody(req)
       const isUsernameLogin = Boolean(body.username)
@@ -119,6 +128,25 @@ export async function handleAuthAction(
         ...result,
         ...(useCookies ? { refreshToken: undefined, csrfToken } : {}),
       })
+      return
+    }
+
+    if (action === 'verify-password' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { permission: 'settings.manage', pool })
+      const body = await readJsonBody<{ password?: string }>(req)
+      const pw = String(body.password || '')
+      if (!pw) {
+        throw new AuthError(400, 'ValidationError', 'Password is required.')
+      }
+      const userRes = await pool.query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE LIMIT 1',
+        [principal.userId],
+      )
+      const row = userRes.rows[0]
+      if (!row || !(await verifyPassword(pw, row.password_hash))) {
+        throw new AuthError(401, 'InvalidPassword', 'Incorrect login password.')
+      }
+      sendJson(res, 200, { ok: true })
       return
     }
 
@@ -233,6 +261,25 @@ export async function handleAuthAction(
       const out = await resetPasswordWithToken(pool, body.token, body.newPassword)
       clearAuthCookies(res)
       sendJson(res, 200, out)
+      return
+    }
+
+    if (action === 'verify-password' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { permission: 'settings.manage', pool })
+      const body = await readJsonBody<{ password?: string }>(req)
+      const pw = String(body.password || '')
+      if (!pw) {
+        throw new AuthError(400, 'ValidationError', 'Password is required.')
+      }
+      const userRes = await pool.query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE LIMIT 1',
+        [principal.userId],
+      )
+      const row = userRes.rows[0]
+      if (!row || !(await verifyPassword(pw, row.password_hash))) {
+        throw new AuthError(401, 'InvalidPassword', 'Incorrect login password.')
+      }
+      sendJson(res, 200, { ok: true })
       return
     }
 

@@ -11,6 +11,7 @@ export interface SyncController {
   setCloudUrl?: (cloudUrl: string) => string
   linkWithOwnerCredentials?: (input: { email: string; password: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
   bootstrapWithLocalOwner?: (input: { username: string; password: string; bootstrapAuthToken: string; licenseReceipt: string; installationId: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
+  autoConnectWithLocalOwner?: (input: { username: string; password: string; licenseReceipt: string; installationId: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
 }
 
 export function registerSyncRoutes(
@@ -131,6 +132,30 @@ export function registerSyncRoutes(
       return { ...result, ...listOutboxSummary(db.connection), engine: syncController.status() }
     } catch (err: any) {
       return reply.status(400).send({ error: 'CloudBootstrapError', message: err?.message || 'Failed to activate cloud sync.', statusCode: 400 })
+    }
+  })
+
+  // POST /api/sync/auto-connect
+  app.post('/api/sync/auto-connect', async (request, reply) => {
+    const guarded = enforceAuth(request, reply, auth, db, 'settings.manage', undefined, true)
+    if (!guarded) return
+    if (!syncController?.autoConnectWithLocalOwner) {
+      return reply.status(400).send({ error: 'SyncUnavailable', message: 'Cloud auto-connect is not attached.', statusCode: 400 })
+    }
+    const body = (request.body ?? {}) as { username?: string; password?: string; licenseReceipt?: string; installationId?: string; cloudUrl?: string }
+    try {
+      const licenseReceipt = String(body.licenseReceipt ?? '').trim() || cloudLicenseClient?.getSignedReceipt() || ''
+      const installationId = String(body.installationId ?? '').trim() || resolveInstallationId()
+      const result = await syncController.autoConnectWithLocalOwner({
+        username: String(body.username ?? ''),
+        password: String(body.password ?? ''),
+        licenseReceipt,
+        installationId,
+        cloudUrl: body.cloudUrl ? String(body.cloudUrl) : undefined,
+      })
+      return { ...result, ...listOutboxSummary(db.connection), engine: syncController.status() }
+    } catch (err: any) {
+      return reply.status(400).send({ error: 'CloudAutoConnectError', message: err?.message || 'Failed to connect cloud sync.', statusCode: 400 })
     }
   })
 }
