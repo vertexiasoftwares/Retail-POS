@@ -11,6 +11,7 @@ import {
   getSyncStateValue,
   markOutboxFailed,
   recoverInterruptedOutbox,
+  retryFailedOutboxEvents,
   setSyncStateValue,
 } from './outbox.mjs'
 import { reconcileCloudEvents, type CloudPullEvent } from './reconciler.mjs'
@@ -314,6 +315,8 @@ export class HybridSyncEngine implements SyncController {
       this.registered = true
 
       const provisionedStaff = await this.provisionLocalStaff()
+      this.ensureBackgroundTimer()
+      void this.triggerNow().catch(() => undefined)
       return {
         ok: true,
         shopUuid,
@@ -415,6 +418,8 @@ export class HybridSyncEngine implements SyncController {
       this.registered = true
 
       const provisionedStaff = await this.provisionLocalStaff()
+      this.ensureBackgroundTimer()
+      void this.triggerNow().catch(() => undefined)
       return {
         ok: true,
         existingShop: Boolean(json.existingShop),
@@ -558,17 +563,30 @@ export class HybridSyncEngine implements SyncController {
     }
   }
 
-  start(): void {
-    if (this.running) return
+  private ensureBackgroundTimer(): void {
+    if (this.timer) return
     this.running = true
-    recoverInterruptedOutbox(this.db, this.now().toISOString())
-    if (!this.isConfigured()) return
-
-    void this.triggerNow().catch(() => undefined)
     this.timer = setInterval(() => {
+      if (!this.isConfigured()) return
+      try {
+        retryFailedOutboxEvents(this.db, this.now().toISOString())
+      } catch {}
       void this.triggerNow().catch(() => undefined)
     }, this.intervalMs)
     this.timer.unref?.()
+  }
+
+  start(): void {
+    if (this.running) return
+    this.running = true
+    const nowIso = this.now().toISOString()
+    recoverInterruptedOutbox(this.db, nowIso)
+    try {
+      retryFailedOutboxEvents(this.db, nowIso)
+    } catch {}
+    this.ensureBackgroundTimer()
+    if (!this.isConfigured()) return
+    void this.triggerNow().catch(() => undefined)
   }
 
   stop(): void {

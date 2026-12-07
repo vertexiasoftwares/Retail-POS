@@ -554,8 +554,8 @@ export async function completeShopBootstrap(
 
     await client.query(
       `INSERT INTO sync_checkpoints (business_id, node_id, last_sync_at, status, updated_at)
-       VALUES ($1, $2, NOW(), 'active', NOW())
-       ON CONFLICT (business_id, node_id) DO UPDATE SET status = 'active', updated_at = NOW()`,
+       VALUES ($1, $2, NOW(), 'healthy', NOW())
+       ON CONFLICT (business_id, node_id) DO UPDATE SET status = 'healthy', updated_at = NOW()`,
       [biz.id, nodeId],
     )
 
@@ -754,8 +754,8 @@ export async function autoConnectShop(
 
     await client.query(
       `INSERT INTO sync_checkpoints (business_id, node_id, last_sync_at, status, updated_at)
-       VALUES ($1, $2, NOW(), 'active', NOW())
-       ON CONFLICT (business_id, node_id) DO UPDATE SET status = 'active', updated_at = NOW()`,
+       VALUES ($1, $2, NOW(), 'healthy', NOW())
+       ON CONFLICT (business_id, node_id) DO UPDATE SET status = 'healthy', updated_at = NOW()`,
       [biz.id, nodeId],
     )
 

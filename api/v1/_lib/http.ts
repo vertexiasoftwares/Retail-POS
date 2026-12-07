@@ -85,6 +85,9 @@ export function handleApiError(res: ApiResponse, err: unknown): void {
     })
     return
   }
+  const errCode = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : ''
+  const errMsg = err instanceof Error ? err.message : String(err)
+  console.error('[API InternalServerError]', errCode || 'ERR', errMsg)
   sendJson(res, 500, {
     error: 'InternalServerError',
     message: 'An unexpected server error occurred.',

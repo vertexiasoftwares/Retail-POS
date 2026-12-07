@@ -156,7 +156,14 @@ function createBootstrapMockPool() {
       return { rows: [{ id: row.id }], rowCount: 1 }
     }
     if (q.startsWith('INSERT INTO sync_checkpoints')) {
-      state.syncCheckpoints.push({ business_id: params[0], node_id: params[1] })
+      const m = q.match(/VALUES\s*\(\s*\$1\s*,\s*\$2\s*,\s*NOW\(\)\s*,\s*'([^']+)'/i)
+      const statusVal = m ? m[1] : 'healthy'
+      if (!['healthy', 'degraded', 'paused'].includes(statusVal)) {
+        const err = new Error(`new row for relation "sync_checkpoints" violates check constraint "sync_checkpoints_status_check"`)
+        err.code = '23514'
+        throw err
+      }
+      state.syncCheckpoints.push({ business_id: params[0], node_id: params[1], status: statusVal })
       return { rows: [], rowCount: 1 }
     }
     if (q.startsWith('UPDATE bootstrap_challenges SET consumed_at = NOW()')) {
