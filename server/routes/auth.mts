@@ -70,6 +70,9 @@ export function registerAuthRoutes(
           void syncController.syncLicenseIdentity(receipt).catch(() => {});
         }
       }
+      if (session.role === 'Owner' && syncController?.status().linked && syncController.syncOwnerCredentials) {
+        void syncController.syncOwnerCredentials().catch(() => {});
+      }
       return {
         ok: true,
         session: {
@@ -195,6 +198,9 @@ export function registerAuthRoutes(
         const secure = isSecureRequest(request);
         setSessionCookie(reply, token, secure);
       } catch {}
+      if (syncController?.status().linked && syncController.syncOwnerCredentials) {
+        void syncController.syncOwnerCredentials().catch(() => {});
+      }
       return { ok: true, session };
     } catch (err: any) {
       return reply.status(400).send({ error: 'SetupError', message: err?.message || 'Setup failed.', statusCode: 400 });
@@ -289,6 +295,9 @@ export function registerAuthRoutes(
 
     try {
       const session = await auth.changePassword(body.currentPassword, body.newPassword, token);
+      if (session.role === 'Owner' && syncController?.status().linked && syncController.syncOwnerCredentials) {
+        void syncController.syncOwnerCredentials().catch(() => {});
+      }
       return {
         ok: true,
         session: {

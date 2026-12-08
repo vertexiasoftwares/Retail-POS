@@ -789,9 +789,10 @@ async function applyEventToDomainTables(
     }
 
     case 'business_profile': {
+      const nextName = p.businessName ? String(p.businessName) : p.name ? String(p.name) : null
       await client.query(
         'UPDATE businesses SET name = COALESCE($1, name), city = COALESCE($2, city), phone = COALESCE($3, phone), updated_at = $4 WHERE id = $5',
-        [p.name ? String(p.name) : null, p.city ? String(p.city) : null, p.phone ? String(p.phone) : null, occurredAt, businessId],
+        [nextName, p.city ? String(p.city) : null, p.phone ? String(p.phone) : null, occurredAt, businessId],
       )
       return conflicts
     }
@@ -1366,4 +1367,81 @@ export async function pullStaffCredentials(
   }))
 
   return { ok: true, credentials }
+}
+
+export async function syncOwnerCredentials(
+  pool: Pool,
+  nodeCtx: { businessId: string; nodeId: string },
+  input: { localUserId?: unknown; username?: unknown; fullName?: unknown; passwordHash?: unknown },
+): Promise<{ ok: true; updated: boolean; securityVersion: number }> {
+  const localUserId = String(input.localUserId || '').trim()
+  const username = String(input.username || '').trim().toLowerCase()
+  const fullName = String(input.fullName || '').trim().slice(0, 100)
+  const passwordHash = String(input.passwordHash || '').trim()
+
+  if (!localUserId || !USERNAME_FORMAT_RE.test(username) || !fullName) {
+    throw new AuthError(400, 'ValidationError', 'Valid localUserId, username, and fullName are required.')
+  }
+  if (!SCRYPT_FORMAT_RE.test(passwordHash)) {
+    throw new AuthError(400, 'ValidationError', 'Valid scrypt-v1 passwordHash is required.')
+  }
+
+  return withPgTransaction(async client => {
+    const ownerRes = await client.query<{
+      user_id: string
+      username: string | null
+      role_code: string
+      security_version: number
+    }>(
+      `SELECT user_id, username, role_code, COALESCE(security_version, credential_version) AS security_version
+       FROM business_memberships
+       WHERE business_id = $1 AND local_user_id = $2 AND role_code = 'OWNER'
+       FOR UPDATE`,
+      [nodeCtx.businessId, localUserId],
+    )
+    const owner = ownerRes.rows[0]
+    if (!owner) {
+      throw new AuthError(404, 'OwnerNotFound', 'Matching Owner membership not found for this business.')
+    }
+
+    const dup = await client.query(
+      `SELECT 1 FROM business_memberships
+       WHERE business_id = $1 AND LOWER(username) = $2 AND local_user_id <> $3
+       LIMIT 1`,
+      [nodeCtx.businessId, username, localUserId],
+    )
+    if ((dup.rowCount ?? 0) > 0) {
+      throw new AuthError(409, 'UsernameExists', 'Username is already in use by another member in this shop.')
+    }
+
+    await client.query(
+      `UPDATE users
+       SET full_name = $1,
+           password_hash = $2,
+           updated_at = NOW()
+       WHERE id = $3`,
+      [fullName, passwordHash, owner.user_id],
+    )
+
+    const updMem = await client.query<{ security_version: number }>(
+      `UPDATE business_memberships
+       SET username = $1,
+           security_version = COALESCE(security_version, credential_version) + 1,
+           credential_version = COALESCE(security_version, credential_version) + 1,
+           profile_revision = profile_revision + 1,
+           updated_at = NOW()
+       WHERE business_id = $2 AND user_id = $3 AND role_code = 'OWNER'
+       RETURNING security_version`,
+      [username, nodeCtx.businessId, owner.user_id],
+    )
+    const nextVersion = Number(updMem.rows[0]?.security_version ?? Number(owner.security_version) + 1)
+
+    await client.query(
+      `INSERT INTO audit_logs (business_id, actor_user_id, category, action, target_id, metadata)
+       VALUES ($1, $2, 'Security', 'sync.owner_credentials_updated', $3, $4::jsonb)`,
+      [nodeCtx.businessId, owner.user_id, owner.user_id, JSON.stringify({ nodeId: nodeCtx.nodeId, username })],
+    )
+
+    return { ok: true, updated: true, securityVersion: nextVersion }
+  }, pool)
 }

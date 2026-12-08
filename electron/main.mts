@@ -363,7 +363,13 @@ function registerIpc() {
     }
     return { ...(auth?.status() ?? { needsSetup: false, businessName: 'Vertexia data recovery', session: null }), notice: restoreNotice }
   })
-  handle('auth:setup', (_event, input) => auth!.setup(input as BusinessSetupInput))
+  handle('auth:setup', async (_event, input) => {
+    const session = await auth!.setup(input as BusinessSetupInput)
+    if (syncEngine?.status().linked) {
+      void syncEngine.syncOwnerCredentials().catch(() => {})
+    }
+    return session
+  })
   handle('auth:login', async (_event, username, password) => {
     if (remotePos.isActive()) {
       throw new Error('Sign out before switching accounts.')
@@ -406,6 +412,9 @@ function registerIpc() {
         void syncEngine.syncLicenseIdentity(receipt).catch(() => {})
       }
     }
+    if (session.role === 'Owner' && syncEngine?.status().linked) {
+      void syncEngine.syncOwnerCredentials().catch(() => {})
+    }
     return session
   })
   handle('auth:logout', async () => {
@@ -427,11 +436,15 @@ function registerIpc() {
     return auth!.deleteUser(requiredId(userId))
   })
   handle('auth:reset-password', (_event, userId, password) => auth!.resetPassword(requiredId(userId), password as string))
-  handle('auth:change-password', (_event, current, next) => {
+  handle('auth:change-password', async (_event, current, next) => {
     if (remotePos.isActive()) {
       return remotePos.changePassword(String(current ?? ''), String(next ?? ''))
     }
-    return auth!.changePassword(current as string, next as string)
+    const updated = await auth!.changePassword(current as string, next as string)
+    if (updated.role === 'Owner' && syncEngine?.status().linked) {
+      void syncEngine.syncOwnerCredentials().catch(() => {})
+    }
+    return updated
   })
   handle('auth:verify-password', (_event, secret) => {
     if (remotePos.isActive()) {

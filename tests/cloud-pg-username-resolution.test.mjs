@@ -7,6 +7,7 @@ import test from 'node:test'
 import { handleAuthAction } from '../cloud-pg-dist/api/v1/auth/[action].js'
 import { handlePosAction } from '../cloud-pg-dist/api/v1/pos/[action].js'
 import { hashPassword } from '../cloud-pg-dist/cloud-pg/auth/crypto.mjs'
+import { syncOwnerCredentials } from '../cloud-pg-dist/cloud-pg/sync/service.mjs'
 
 process.env.CLOUD_JWT_SECRET = process.env.CLOUD_JWT_SECRET || 'test-jwt-secret-username-resolution-123456'
 
@@ -263,4 +264,89 @@ test('AuthContext enforces licenseStatus.accessAllowed and RegisterPage logs out
   assert.match(authContextSrc, /!licenseStatus\.accessAllowed/)
   assert.match(authContextSrc, /view === 'activate' \|\| \(session && !licenseStatus\.accessAllowed\)/)
   assert.match(registerPageSrc, /window\.vertexia\.auth\.logout\(\)/)
+  assert.equal(registerPageSrc.includes('force: true'), false)
+})
+
+test('HMAC syncOwnerCredentials updates only matching shop Owner, preserves cross-shop isolation, and verifies scrypt-v1', async () => {
+  const bizA = { id: randomUUID(), shop_uuid: randomUUID(), name: 'Shop Alpha' }
+  const bizB = { id: randomUUID(), shop_uuid: randomUUID(), name: 'Shop Beta' }
+  const uOwnerA = { id: randomUUID(), full_name: 'Alpha Owner', password_hash: await hashPassword('AlphaPass#1'), is_active: true }
+  const uOwnerB = { id: randomUUID(), full_name: 'Beta Owner', password_hash: await hashPassword('BetaPass#1'), is_active: true }
+  const uCashierA = { id: randomUUID(), full_name: 'Cashier A', password_hash: await hashPassword('CashierPass#1'), is_active: true }
+
+  const memberships = [
+    { business_id: bizA.id, user_id: uOwnerA.id, local_user_id: 'user-owner-a', username: 'alpha.old', role_code: 'OWNER', is_active: true, security_version: 1, credential_version: 1 },
+    { business_id: bizA.id, user_id: uCashierA.id, local_user_id: 'user-cashier-a', username: 'cashier.a', role_code: 'CASHIER', is_active: true, security_version: 1, credential_version: 1 },
+    { business_id: bizB.id, user_id: uOwnerB.id, local_user_id: 'user-owner-b', username: 'shared.owner', role_code: 'OWNER', is_active: true, security_version: 1, credential_version: 1 },
+  ]
+  const users = [uOwnerA, uOwnerB, uCashierA]
+
+  const mockPool = {
+    async query(sql, params = []) {
+      const q = String(sql).replace(/\s+/g, ' ').trim()
+      if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') return { rows: [], rowCount: 0 }
+      if (q.startsWith('SELECT user_id, username, role_code')) {
+        const m = memberships.find(x => x.business_id === params[0] && x.local_user_id === params[1] && x.role_code === 'OWNER')
+        return { rows: m ? [m] : [], rowCount: m ? 1 : 0 }
+      }
+      if (q.startsWith('SELECT 1 FROM business_memberships WHERE business_id = $1 AND LOWER(username) = $2 AND local_user_id <> $3')) {
+        const hit = memberships.some(x => x.business_id === params[0] && x.username.toLowerCase() === params[1] && x.local_user_id !== params[2])
+        return { rows: hit ? [{ '?column?': 1 }] : [], rowCount: hit ? 1 : 0 }
+      }
+      if (q.startsWith('UPDATE users SET full_name = $1, password_hash = $2')) {
+        const u = users.find(x => x.id === params[2])
+        if (u) { u.full_name = params[0]; u.password_hash = params[1] }
+        return { rows: [], rowCount: u ? 1 : 0 }
+      }
+      if (q.startsWith('UPDATE business_memberships SET username = $1')) {
+        const m = memberships.find(x => x.business_id === params[1] && x.user_id === params[2] && x.role_code === 'OWNER')
+        if (m) { m.username = params[0]; m.security_version += 1; m.credential_version += 1 }
+        return { rows: [{ security_version: m?.security_version ?? 2 }], rowCount: m ? 1 : 0 }
+      }
+      if (q.startsWith('INSERT INTO audit_logs')) return { rows: [], rowCount: 1 }
+      throw new Error(`Unhandled SQL: ${q}`)
+    },
+    async connect() {
+      return { query: this.query, release() {} }
+    },
+  }
+
+  const nextHash = await hashPassword('AlphaNew#2026')
+
+  // Same-shop username collision with cashier.a must fail (409)
+  await assert.rejects(
+    () => syncOwnerCredentials(mockPool, { businessId: bizA.id, nodeId: 'node-a' }, {
+      localUserId: 'user-owner-a',
+      username: 'cashier.a',
+      fullName: 'Alpha Renamed',
+      passwordHash: nextHash,
+    }),
+    err => err?.statusCode === 409 && err?.code === 'UsernameExists',
+  )
+
+  // Updating Shop A's Owner to 'shared.owner' (matching Shop B's Owner) succeeds without touching Shop B
+  const res = await syncOwnerCredentials(mockPool, { businessId: bizA.id, nodeId: 'node-a' }, {
+    localUserId: 'user-owner-a',
+    username: 'shared.owner',
+    fullName: 'Alpha Renamed',
+    passwordHash: nextHash,
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.updated, true)
+  assert.equal(memberships[0].username, 'shared.owner')
+  assert.equal(uOwnerA.full_name, 'Alpha Renamed')
+  assert.equal(uOwnerA.password_hash, nextHash)
+  assert.equal(uOwnerB.full_name, 'Beta Owner')
+  assert.notEqual(uOwnerB.password_hash, nextHash)
+
+  // Unknown localUserId cannot create or overwrite an Owner (404)
+  await assert.rejects(
+    () => syncOwnerCredentials(mockPool, { businessId: bizA.id, nodeId: 'node-a' }, {
+      localUserId: 'user-nonexistent',
+      username: 'attacker',
+      fullName: 'Attacker',
+      passwordHash: nextHash,
+    }),
+    err => err?.statusCode === 404 && err?.code === 'OwnerNotFound',
+  )
 })

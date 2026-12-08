@@ -13,6 +13,7 @@ export interface SyncController {
   bootstrapWithLocalOwner?: (input: { username: string; password: string; bootstrapAuthToken: string; licenseReceipt: string; installationId: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
   autoConnectWithLocalOwner?: (input: { username: string; password: string; licenseReceipt: string; installationId: string; cloudUrl?: string }) => Promise<Record<string, unknown>>
   syncLicenseIdentity?: (licenseReceipt: string) => Promise<void>
+  syncOwnerCredentials?: (force?: boolean) => Promise<{ ok: boolean; skipped?: boolean; updated?: boolean }>
 }
 
 export function registerSyncRoutes(

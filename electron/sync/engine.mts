@@ -433,6 +433,55 @@ export class HybridSyncEngine implements SyncController {
     }
   }
 
+  async syncOwnerCredentials(force = false): Promise<{ ok: boolean; skipped?: boolean; updated?: boolean }> {
+    if (!this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) {
+      return { ok: false, skipped: true }
+    }
+    const row = this.db
+      .prepare(
+        `SELECT u.id AS user_id, u.name, c.username, c.password_hash
+         FROM users u
+         JOIN user_credentials c ON c.user_id = u.id
+         WHERE LOWER(u.role) = 'owner' AND u.is_active = 1
+         ORDER BY u.created_at LIMIT 1`,
+      )
+      .get() as { user_id?: string; name?: string; username?: string; password_hash?: string } | undefined
+
+    if (!row?.user_id || !row.username || !row.name || !row.password_hash) {
+      return { ok: false, skipped: true }
+    }
+
+    const digest = createHash('sha256')
+      .update(`${String(row.user_id)}\n${String(row.username).trim().toLowerCase()}\n${String(row.name).trim()}\n${String(row.password_hash)}`)
+      .digest('hex')
+    const prevDigest = getSyncStateValue(this.db, 'owner_cred_digest', '')
+    if (!force && prevDigest === digest) {
+      return { ok: true, skipped: true }
+    }
+
+    const shopUuid = getShopUuid(this.db)
+    const rawBody = JSON.stringify({
+      localUserId: String(row.user_id),
+      username: String(row.username).trim().toLowerCase(),
+      fullName: String(row.name).trim(),
+      passwordHash: String(row.password_hash),
+    })
+    const res = await this.fetchImpl(`${this.cloudUrl}/api/v1/sync/sync-owner`, {
+      method: 'POST',
+      headers: this.signHeaders(shopUuid, rawBody),
+      body: rawBody,
+    })
+    if (!res.ok) {
+      throw new Error(`Owner credential sync failed (HTTP ${res.status}).`)
+    }
+    const json = (await res.json()) as { ok?: boolean; updated?: boolean }
+    if (!json?.ok) {
+      throw new Error('Owner credential sync did not return confirmation.')
+    }
+    setSyncStateValue(this.db, 'owner_cred_digest', digest, this.now().toISOString())
+    return { ok: true, updated: Boolean(json.updated) }
+  }
+
   async syncLicenseIdentity(licenseReceipt: string): Promise<void> {
     const clean = String(licenseReceipt || '').trim()
     if (!clean || !this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) return
@@ -583,6 +632,7 @@ export class HybridSyncEngine implements SyncController {
       try {
         retryFailedOutboxEvents(this.db, this.now().toISOString())
       } catch {}
+      void this.syncOwnerCredentials().catch(() => undefined)
       void this.triggerNow().catch(() => undefined)
     }, this.intervalMs)
     this.timer.unref?.()

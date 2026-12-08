@@ -10,6 +10,7 @@ import {
   pushSyncBatch,
   provisionStaffUsers,
   registerSyncNode,
+  syncOwnerCredentials,
   type IncomingSyncEvent,
   type ProvisionStaffInput,
 } from '../../../cloud-pg/sync/service.mjs'
@@ -134,6 +135,15 @@ export async function handleSyncAction(
           // Ignore invalid optional licenseReceipt without failing staff provisioning
         }
       }
+      sendJson(res, 200, result)
+      return
+    }
+
+    if (action === 'sync-owner' && method === 'POST') {
+      const rawBody = await readRawBody(req)
+      const nodeCtx = await verifyNodeHmacRequest(pool, req.headers, rawBody)
+      const body = parseJsonSafe<{ localUserId?: string; username?: string; fullName?: string; passwordHash?: string }>(rawBody)
+      const result = await syncOwnerCredentials(pool, nodeCtx, body)
       sendJson(res, 200, result)
       return
     }

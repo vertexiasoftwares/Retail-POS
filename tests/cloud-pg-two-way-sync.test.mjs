@@ -703,3 +703,69 @@ test('Priority 1: Cloud URL defaults, HTTPS validation, persistence, and Owner c
   assert.ok(seenUrls.some(u => u.startsWith('https://vertexia-retail-pos-cloud.vercel.app/api/v1/auth/login')))
   assert.ok(seenUrls.some(u => u.startsWith('https://vertexia-retail-pos-cloud.vercel.app/api/v1/sync/register-node')))
 })
+
+test('HybridSyncEngine.syncOwnerCredentials updates digest only on confirmation and retries idempotently', async t => {
+  const db = new VertexiaDatabase(':memory:')
+  t.after(() => db.close())
+  const auth = new AuthRepository(db.connection)
+  await auth.setup({
+    businessName: 'Digest Mart',
+    branchName: 'Main Counter',
+    city: 'Karachi',
+    ownerName: 'Digest Owner',
+    username: 'digest.owner',
+    password: 'StrongPassword#2026',
+  })
+
+  const secretStore = {
+    encrypt: s => `safeStorage:v1:${Buffer.from(s, 'utf8').toString('base64')}`,
+    decrypt: s => Buffer.from(s.slice('safeStorage:v1:'.length), 'base64').toString('utf8'),
+  }
+  const setSecret = secretStore.encrypt('hmac-node-secret-for-owner-sync-test')
+  db.connection
+    .prepare("INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES ('cloud_node_secret', ?, ?)")
+    .run(setSecret, new Date().toISOString())
+
+  let attempt = 0
+  const engine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    secretStore,
+    apiMode: 'v1',
+    fetchImpl: async url => {
+      if (String(url).endsWith('/api/v1/sync/sync-owner')) {
+        attempt += 1
+        if (attempt === 1) {
+          return { ok: false, status: 500, async json() { return {} }, async text() { return 'fail' } }
+        }
+        return { ok: true, status: 200, async json() { return { ok: true, updated: true, securityVersion: 2 } }, async text() { return '' } }
+      }
+      throw new Error(`Unexpected URL: ${String(url)}`)
+    },
+  })
+
+  // 1. Transient failure must NOT save owner_cred_digest
+  await assert.rejects(() => engine.syncOwnerCredentials(), /HTTP 500/)
+  assert.equal(getSyncStateValue(db.connection, 'owner_cred_digest', ''), '')
+
+  // 2. Retry succeeds and persists owner_cred_digest
+  const second = await engine.syncOwnerCredentials()
+  assert.equal(second.ok, true)
+  assert.equal(second.updated, true)
+  const savedDigest = getSyncStateValue(db.connection, 'owner_cred_digest', '')
+  assert.ok(savedDigest.length === 64)
+
+  // 3. Subsequent call skips network when digest unchanged
+  const third = await engine.syncOwnerCredentials()
+  assert.equal(third.ok, true)
+  assert.equal(third.skipped, true)
+  assert.equal(attempt, 2)
+
+  // 4. Owner password change changes digest and triggers sync again
+  await auth.changePassword('StrongPassword#2026', 'NewStrongPass#2027')
+  const fourth = await engine.syncOwnerCredentials()
+  assert.equal(fourth.ok, true)
+  assert.equal(fourth.updated, true)
+  assert.equal(attempt, 3)
+  assert.notEqual(getSyncStateValue(db.connection, 'owner_cred_digest', ''), savedDigest)
+})
