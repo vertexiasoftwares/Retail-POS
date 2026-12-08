@@ -284,7 +284,21 @@ function registerIpc() {
     }
     return result
   })
-  handle('cloudLicense:refresh', () => cloudLicense!.refresh())
+  handle('cloudLicense:refresh', async () => {
+    const current = cloudLicense!.inspect()
+    if (!current.accessAllowed && !cloudLicense!.getSignedReceipt() && remotePos.isActive()) {
+      const remoteSession = remotePos.currentSession()
+      const token = remotePos.getAccessToken()
+      if (remoteSession?.role === 'Owner' && token) {
+        return cloudLicense!.activateAutomatic(
+          remotePos.getCloudUrl(),
+          token,
+          remotePos.getLicenseRegistration()?.businessId,
+        )
+      }
+    }
+    return cloudLicense!.refresh()
+  })
   handle('branches:list', () => database!.branches.list())
   handle('branches:create', (_event, request) => database!.branches.create(request as BranchCreateRequest))
   handle('branches:update', (_event, request) => database!.branches.update(request as BranchUpdateRequest))
@@ -391,6 +405,19 @@ function registerIpc() {
         const existingReg = cloudLicense.getRegistration()
         if (!existingReg?.businessId || existingReg.businessId !== reg.businessId) {
           cloudLicense.saveRegistration(reg)
+        }
+      }
+      if (cloudLicense && !cloudLicense.inspect().accessAllowed && session.role === 'Owner') {
+        const token = remotePos.getAccessToken()
+        if (token) {
+          try {
+            await cloudLicense.activateAutomatic(remotePos.getCloudUrl(), token, reg?.businessId)
+          } catch (err: unknown) {
+            console.warn(
+              '[CloudLicense] Automatic keyless activation on Owner login did not complete:',
+              err instanceof Error ? err.message : String(err),
+            )
+          }
         }
       }
       restoreNotice = ''

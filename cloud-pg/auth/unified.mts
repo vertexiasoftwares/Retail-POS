@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { withPgTransaction } from '../db/pool.mjs'
 import {
@@ -9,7 +9,7 @@ import {
   verifyPassword,
 } from './crypto.mjs'
 import { clearRateLimit, consumeRateLimit } from './rate-limit.mjs'
-import { AuthError, type CloudRole, type DeviceType } from './service.mjs'
+import { AuthError, type AuthenticatedPrincipal, type CloudRole, type DeviceType } from './service.mjs'
 
 const ACCESS_TTL_SECONDS = 15 * 60
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000
@@ -601,4 +601,118 @@ export async function updateStaffMembership(
 
     return { ok: true, securityVersion: nextVersion }
   }, pool)
+}
+
+export async function activateShopDevice(
+  pool: Pool,
+  principal: AuthenticatedPrincipal,
+  body: { deviceProof?: unknown; deviceName?: unknown },
+  options: {
+    autoActivateSecret?: string
+    medkitUrl?: string
+    fetchImpl?: typeof fetch
+  } = {},
+): Promise<{ receipt: string; contact: unknown; businessId: string }> {
+  if (String(principal.role || '').toUpperCase() !== 'OWNER') {
+    throw new AuthError(403, 'OwnerRequired', 'Only the shop Owner can automatically activate a device.')
+  }
+
+  const proof = body?.deviceProof as Record<string, unknown> | undefined
+  if (
+    !proof ||
+    typeof proof !== 'object' ||
+    proof.action !== 'activate-auto' ||
+    typeof proof.publicKey !== 'string' ||
+    typeof proof.machineId !== 'string' ||
+    typeof proof.signature !== 'string'
+  ) {
+    throw new AuthError(400, 'InvalidDeviceProof', 'Valid device proof is required for automatic activation.')
+  }
+
+  const secret = String(options.autoActivateSecret ?? process.env.MEDKIT_AUTO_ACTIVATE_SECRET ?? '').trim()
+  if (!secret) {
+    throw new AuthError(500, 'ServerMisconfigured', 'Automatic device activation secret is not configured.')
+  }
+
+  const bizRes = await pool.query<{ license_business_id: string | null }>(
+    'SELECT license_business_id FROM businesses WHERE id = $1 LIMIT 1',
+    [principal.businessId],
+  )
+  const licenseBusinessId = bizRes.rows[0]?.license_business_id ? String(bizRes.rows[0].license_business_id).trim() : ''
+  if (!licenseBusinessId) {
+    throw new AuthError(
+      409,
+      'LicenseIdentityMissing',
+      'Shop licensing identity is not yet linked. Open the Main PC online first.',
+    )
+  }
+
+  const medkitUrl = String(
+    options.medkitUrl ?? process.env.MEDKIT_LICENSE_URL ?? 'https://iaqevipmygglullkzzsf.supabase.co/functions/v1/medkit-api',
+  ).replace(/\/$/, '')
+  const payload = {
+    businessId: licenseBusinessId,
+    product: 'retail-pos',
+    deviceProof: proof,
+    deviceName: String(body?.deviceName || 'Retail POS Terminal').slice(0, 80),
+    actor: principal.userId,
+  }
+  const ts = String(Date.now())
+  const serialized = JSON.stringify(payload)
+  const signature = createHmac('sha256', secret).update(`${ts}.${serialized}`).digest('hex')
+
+  const fetchImpl = options.fetchImpl ?? fetch
+  let response: Response
+  try {
+    response = await fetchImpl(`${medkitUrl}/license-api/activate-auto`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vertexia-server-timestamp': ts,
+        'x-vertexia-server-signature': signature,
+      },
+      body: serialized,
+      signal: AbortSignal.timeout(12000),
+    })
+  } catch {
+    throw new AuthError(503, 'LicensingUnavailable', 'Cannot reach the licensing server. Check your internet connection and retry.')
+  }
+
+  const data: any = await response.json().catch(() => ({}))
+  if (!response.ok || !data?.receipt) {
+    await pool.query(
+      `INSERT INTO audit_logs (business_id, actor_user_id, device_id, category, action, target_id, metadata)
+       VALUES ($1, $2, $3, 'Security', 'license.auto_activate_rejected', $4, $5::jsonb)`,
+      [
+        principal.businessId,
+        principal.userId,
+        principal.deviceId,
+        licenseBusinessId,
+        JSON.stringify({ code: data?.code || 'ACTIVATION_FAILED', status: response.status }),
+      ],
+    ).catch(() => {})
+    throw new AuthError(
+      response.status >= 400 && response.status < 500 ? response.status : 502,
+      String(data?.code || 'ActivationFailed'),
+      String(data?.message || 'Automatic license activation failed.'),
+    )
+  }
+
+  await pool.query(
+    `INSERT INTO audit_logs (business_id, actor_user_id, device_id, category, action, target_id, metadata)
+     VALUES ($1, $2, $3, 'Security', 'license.auto_activate', $4, $5::jsonb)`,
+    [
+      principal.businessId,
+      principal.userId,
+      principal.deviceId,
+      licenseBusinessId,
+      JSON.stringify({ deviceName: payload.deviceName, product: 'retail-pos' }),
+    ],
+  ).catch(() => {})
+
+  return {
+    receipt: String(data.receipt),
+    contact: data.contact ?? null,
+    businessId: licenseBusinessId,
+  }
 }

@@ -116,6 +116,14 @@ export class CloudRemoteSessionManager {
     return this.state?.session ?? null
   }
 
+  getAccessToken(): string | null {
+    return this.state?.accessToken ?? null
+  }
+
+  getCloudUrl(): string {
+    return this.state?.cloudUrl || this.cloudUrl
+  }
+
   getLicenseRegistration(): {
     businessId: string
     businessName: string

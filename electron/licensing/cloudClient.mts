@@ -365,6 +365,60 @@ export class CloudLicenseClient {
     return this.inspect()
   }
 
+  public async activateAutomatic(
+    cloudUrl: string,
+    accessToken: string,
+    expectedBusinessId?: string,
+  ): Promise<CloudLicenseStatus> {
+    if (!cloudUrl || !accessToken) {
+      throw new Error('Owner cloud session is required for automatic activation.')
+    }
+    const deviceName = os.hostname() || 'Retail POS Terminal'
+    const deviceProof = createProof('activate-auto', { product: RETAIL_LICENSE_PRODUCT, deviceName }, this.identity)
+    const url = `${cloudUrl.replace(/\/$/, '')}/api/v1/auth/activate-device`
+    let response: Response
+    try {
+      response = await this.transport(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ deviceProof, deviceName }),
+        signal: AbortSignal.timeout(12000),
+      })
+    } catch {
+      throw Object.assign(new Error('Cannot reach the cloud server for automatic activation. Check your internet connection and retry.'), {
+        code: 'NETWORK_ERROR',
+        status: 503,
+      })
+    }
+
+    const data: any = await response.json().catch(() => ({}))
+    if (!response.ok || !data?.receipt) {
+      const err = new Error(data?.message || 'Automatic license activation failed.')
+      ;(err as any).code = data?.code || 'ACTIVATION_FAILED'
+      ;(err as any).status = response.status
+      throw err
+    }
+
+    const decoded = decodeSignedReceipt(data.receipt, this.publicKey, RETAIL_LICENSE_PRODUCT)
+    if (decoded.deviceId !== this.deviceId) {
+      throw new Error('License receipt does not match this computer.')
+    }
+    const targetBusinessId = expectedBusinessId || this.registration?.businessId || data.businessId
+    if (targetBusinessId && decoded.businessId !== targetBusinessId) {
+      throw new Error('License receipt does not match this business registration.')
+    }
+    if (data.contact && typeof data.contact === 'object') {
+      this.contact = data.contact
+    }
+
+    this.cache = { receipt: data.receipt, lastSeen: Date.now() }
+    fs.writeFileSync(this.cachePath, JSON.stringify(this.cache, null, 2), 'utf8')
+    return this.inspect()
+  }
+
   public async refresh(): Promise<CloudLicenseStatus> {
     const reg = this.registration
     if (!reg?.businessId) {

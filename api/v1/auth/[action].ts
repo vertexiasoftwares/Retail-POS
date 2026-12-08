@@ -5,6 +5,7 @@ import {
   issueBootstrapChallenge,
 } from '../../../cloud-pg/auth/bootstrap.mjs'
 import {
+  activateShopDevice,
   changeOwnPassword,
   loginWithShopUsername,
   resetStaffTempPassword,
@@ -301,6 +302,14 @@ export async function handleAuthAction(
       const id = getQueryParam(req, 'id')
       await revokeUserSession(pool, principal, id)
       sendJson(res, 200, { ok: true })
+      return
+    }
+
+    if (action === 'activate-device' && method === 'POST') {
+      const principal = await requireCloudAuth(req, { pool })
+      const body = await readJsonBody<{ deviceProof?: unknown; deviceName?: unknown }>(req)
+      const out = await activateShopDevice(pool, principal, body)
+      sendJson(res, 200, out)
       return
     }
 
