@@ -274,7 +274,16 @@ function registerIpc() {
   handle('licensing:refresh', () => licensing!.refresh())
   handle('cloudLicense:status', () => cloudLicense!.inspect())
   handle('cloudLicense:register', (_event, reg) => cloudLicense!.register(reg as CloudRegistration))
-  handle('cloudLicense:activate', (_event, key, businessId) => cloudLicense!.activate(String(key), businessId ? String(businessId) : undefined))
+  handle('cloudLicense:activate', async (_event, key, businessId) => {
+    const result = await cloudLicense!.activate(String(key), businessId ? String(businessId) : undefined)
+    if (!auth!.status().needsSetup && syncEngine?.status().linked) {
+      const receipt = cloudLicense!.getSignedReceipt()
+      if (receipt) {
+        void syncEngine.syncLicenseIdentity(receipt).catch(() => {})
+      }
+    }
+    return result
+  })
   handle('cloudLicense:refresh', () => cloudLicense!.refresh())
   handle('branches:list', () => database!.branches.list())
   handle('branches:create', (_event, request) => database!.branches.create(request as BranchCreateRequest))
@@ -1031,6 +1040,7 @@ app.whenReady().then(async () => {
         }
         return auth!.verifyOwnerCredentials(username, password)
       },
+      getLicenseReceipt: () => cloudLicense?.getSignedReceipt() ?? null,
     })
     let serverBound = false
     while (!serverBound) {

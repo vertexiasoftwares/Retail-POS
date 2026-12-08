@@ -7,6 +7,7 @@ import { BackupService, fileChecksum, inspectBackup } from '../../electron/backu
 import type { LicenseClient } from '../../electron/licensing/client.mjs';
 import type { CloudLicenseClient } from '../../electron/licensing/cloudClient.mjs';
 import type { RealtimeSyncServer } from '../websocket.mjs';
+import type { SyncController } from './sync.mjs';
 import { enforceAuth } from '../auth-guard.mjs';
 
 export function registerSystemRoutes(
@@ -16,7 +17,8 @@ export function registerSystemRoutes(
   _sync?: RealtimeSyncServer,
   backups?: BackupService,
   licenseClient?: LicenseClient,
-  cloudLicenseClient?: CloudLicenseClient
+  cloudLicenseClient?: CloudLicenseClient,
+  syncController?: SyncController
 ): void {
   // GET /api/system/database-path
   app.get('/api/system/database-path', async (request, reply) => {
@@ -169,6 +171,12 @@ export function registerSystemRoutes(
     if (cloudLicenseClient) {
       try {
         const result = await cloudLicenseClient.activate(key, body?.businessId);
+        if (!auth.status().needsSetup && syncController?.status().linked && syncController.syncLicenseIdentity) {
+          const receipt = cloudLicenseClient.getSignedReceipt();
+          if (receipt) {
+            void syncController.syncLicenseIdentity(receipt).catch(() => {});
+          }
+        }
         return result;
       } catch (err: any) {
         return reply.status(err?.status || 400).send({

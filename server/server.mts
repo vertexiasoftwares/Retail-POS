@@ -290,7 +290,7 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
   registerRetailRoutes(app, db, auth, syncServer)
   registerReportsRoutes(app, db, auth, syncServer)
   registerBranchesRoutes(app, db, auth, syncServer)
-  registerSystemRoutes(app, db, auth, syncServer, backups, options.licenseClient, options.cloudLicenseClient)
+  registerSystemRoutes(app, db, auth, syncServer, backups, options.licenseClient, options.cloudLicenseClient, options.syncController)
   registerCounterRoutes(app, db, auth, syncServer)
   registerSyncRoutes(app, db, auth, options.syncController, options.cloudLicenseClient)
 

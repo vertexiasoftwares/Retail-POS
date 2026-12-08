@@ -120,7 +120,7 @@ function createBootstrapMockPool() {
     }
     if (q.startsWith('UPDATE businesses SET license_business_id')) {
       const b = state.businesses.find(x => x.id === params[0])
-      if (b && !b.license_business_id) b.license_business_id = params[1]
+      if (b) b.license_business_id = params[1]
       return { rows: [], rowCount: b ? 1 : 0 }
     }
     if (q.startsWith('INSERT INTO counters')) {
@@ -516,7 +516,20 @@ test('Automatic Cloud Connect creates shop on first claim and authenticates exis
   })
   assert.equal(badRes.status, 401)
 
-  // Re-connect with matching Owner password succeeds as existingShop: true
+  // Re-connect with matching Owner password and a rotated valid license receipt updates license_business_id
+  const rotatedReceipt = signEnvelope(
+    {
+      version: 1,
+      product: 'retail-pos',
+      licenseId,
+      businessId: 'biz_retail_rotated_456',
+      installationId,
+      planCode: 'PRO',
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    },
+    vertexiaPriv,
+  )
   const ts2 = Date.now()
   const canonical2 = `v1:auto-connect:${shopUuid}:${nodeId}:${ownerUsername}:${ts2}`
   const sig2 = sign(null, Buffer.from(canonical2, 'utf8'), devicePriv).toString('base64url')
@@ -525,7 +538,7 @@ test('Automatic Cloud Connect creates shop on first claim and authenticates exis
     nodeId,
     installationId,
     devicePublicKeyPem: devicePub.export({ type: 'spki', format: 'pem' }).toString(),
-    licenseReceipt: receipt,
+    licenseReceipt: rotatedReceipt,
     timestamp: ts2,
     signature: sig2,
     business: { name: 'Auto Connect Mart', city: 'Islamabad' },
@@ -534,4 +547,5 @@ test('Automatic Cloud Connect creates shop on first claim and authenticates exis
   assert.equal(secondRes.status, 200)
   assert.equal(secondRes.json.existingShop, true)
   assert.ok(secondRes.json.nodeSecret)
+  assert.equal(pool.state.businesses[0].license_business_id, 'biz_retail_rotated_456')
 })

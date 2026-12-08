@@ -126,8 +126,8 @@ export async function handleSyncAction(
           if (verifiedReceipt.businessId) {
             await pool.query(
               `UPDATE businesses
-               SET license_business_id = COALESCE(NULLIF(license_business_id, ''), $2), updated_at = NOW()
-               WHERE id = $1`,
+               SET license_business_id = $2, updated_at = NOW()
+               WHERE id = $1 AND license_business_id IS DISTINCT FROM $2`,
               [nodeCtx.businessId, String(verifiedReceipt.businessId).trim().slice(0, 120)],
             )
           }

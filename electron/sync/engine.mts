@@ -55,6 +55,7 @@ export interface HybridSyncOptions {
   realtime?: RealtimeSyncServer
   onUsersReconciled?: (userIds: string[]) => void
   verifyLocalOwner?: (username: string, password: string) => Promise<{ userId: string; fullName: string; username: string }>
+  getLicenseReceipt?: () => string | null
   fetchImpl?: typeof fetch
   now?: () => Date
 }
@@ -72,6 +73,7 @@ export class HybridSyncEngine implements SyncController {
   private readonly realtime?: RealtimeSyncServer
   private readonly onUsersReconciled?: (userIds: string[]) => void
   private readonly verifyLocalOwner?: (username: string, password: string) => Promise<{ userId: string; fullName: string; username: string }>
+  private readonly getLicenseReceipt?: () => string | null
   private readonly fetchImpl: typeof fetch
   private readonly now: () => Date
 
@@ -125,6 +127,7 @@ export class HybridSyncEngine implements SyncController {
     this.realtime = options.realtime
     this.onUsersReconciled = options.onUsersReconciled
     this.verifyLocalOwner = options.verifyLocalOwner
+    this.getLicenseReceipt = options.getLicenseReceipt
     this.fetchImpl = options.fetchImpl ?? fetch
     this.now = options.now ?? (() => new Date())
   }
@@ -482,12 +485,15 @@ export class HybridSyncEngine implements SyncController {
     return { ok: true, updated: Boolean(json.updated) }
   }
 
-  async syncLicenseIdentity(licenseReceipt: string): Promise<void> {
-    const clean = String(licenseReceipt || '').trim()
+  async syncLicenseIdentity(licenseReceipt?: string): Promise<void> {
+    const clean = String(licenseReceipt ?? this.getLicenseReceipt?.() ?? '').trim()
     if (!clean || !this.isConfigured() || this.apiMode !== 'v1' || !this.hmacSecret) return
-    if (getSyncStateValue(this.db, 'license_business_id_synced', '') === '1') return
-    await this.provisionLocalStaff(clean)
-    setSyncStateValue(this.db, 'license_business_id_synced', '1', this.now().toISOString())
+    const digest = createHash('sha256').update(clean).digest('hex')
+    if (getSyncStateValue(this.db, 'license_business_id_digest', '') === digest) return
+    const res = await this.provisionLocalStaff(clean)
+    if (res?.ok) {
+      setSyncStateValue(this.db, 'license_business_id_digest', digest, this.now().toISOString())
+    }
   }
 
   async provisionLocalStaff(licenseReceipt?: string): Promise<Record<string, unknown>> {
@@ -633,6 +639,7 @@ export class HybridSyncEngine implements SyncController {
         retryFailedOutboxEvents(this.db, this.now().toISOString())
       } catch {}
       void this.syncOwnerCredentials().catch(() => undefined)
+      void this.syncLicenseIdentity().catch(() => undefined)
       void this.triggerNow().catch(() => undefined)
     }, this.intervalMs)
     this.timer.unref?.()

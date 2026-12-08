@@ -769,3 +769,71 @@ test('HybridSyncEngine.syncOwnerCredentials updates digest only on confirmation 
   assert.equal(attempt, 3)
   assert.notEqual(getSyncStateValue(db.connection, 'owner_cred_digest', ''), savedDigest)
 })
+
+test('HybridSyncEngine.syncLicenseIdentity tracks signed receipt digest and updates when receipt rotates', async t => {
+  const db = new VertexiaDatabase(':memory:')
+  t.after(() => db.close())
+  const auth = new AuthRepository(db.connection)
+  await auth.setup({
+    businessName: 'License Digest Mart',
+    branchName: 'Main Counter',
+    city: 'Karachi',
+    ownerName: 'License Owner',
+    username: 'lic.owner',
+    password: 'StrongPassword#2026',
+  })
+
+  const secretStore = {
+    encrypt: s => `safeStorage:v1:${Buffer.from(s, 'utf8').toString('base64')}`,
+    decrypt: s => Buffer.from(s.slice('safeStorage:v1:'.length), 'base64').toString('utf8'),
+  }
+  db.connection
+    .prepare("INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES ('cloud_node_secret', ?, ?)")
+    .run(secretStore.encrypt('hmac-node-secret-for-license-sync-test'), new Date().toISOString())
+
+  let calls = 0
+  let failNext = true
+  let currentReceipt = 'signed.receipt.old.v1'
+  const seenReceipts = []
+  const engine = new HybridSyncEngine({
+    db: db.connection,
+    cloudUrl: 'https://cloud.vertexia.test',
+    secretStore,
+    apiMode: 'v1',
+    getLicenseReceipt: () => currentReceipt,
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith('/api/v1/sync/provision-users')) {
+        calls += 1
+        if (failNext) {
+          return { ok: false, status: 500, async json() { return {} }, async text() { return 'fail' } }
+        }
+        const parsed = JSON.parse(String(init?.body || '{}'))
+        seenReceipts.push(parsed.licenseReceipt)
+        return { ok: true, status: 200, async json() { return { ok: true, provisionedCount: 0, conflicts: [] } }, async text() { return '' } }
+      }
+      throw new Error(`Unexpected URL: ${String(url)}`)
+    },
+  })
+
+  // 1. Failed sync must NOT save license_business_id_digest
+  await assert.rejects(() => engine.syncLicenseIdentity(), /HTTP 500/)
+  assert.equal(getSyncStateValue(db.connection, 'license_business_id_digest', ''), '')
+
+  // 2. Retry succeeds and stores digest
+  failNext = false
+  await engine.syncLicenseIdentity()
+  const digest1 = getSyncStateValue(db.connection, 'license_business_id_digest', '')
+  assert.equal(digest1.length, 64)
+  assert.deepEqual(seenReceipts, ['signed.receipt.old.v1'])
+
+  // 3. Same receipt skips network
+  await engine.syncLicenseIdentity()
+  assert.equal(calls, 2)
+
+  // 4. Rotated receipt triggers sync and updates digest
+  currentReceipt = 'signed.receipt.new.v2'
+  await engine.syncLicenseIdentity()
+  assert.equal(calls, 3)
+  assert.deepEqual(seenReceipts, ['signed.receipt.old.v1', 'signed.receipt.new.v2'])
+  assert.notEqual(getSyncStateValue(db.connection, 'license_business_id_digest', ''), digest1)
+})
