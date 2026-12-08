@@ -199,15 +199,14 @@ export function registerRemoteModeInterceptor(
   auth: AuthRepository,
   remotePos: CloudRemoteSessionManager,
   cloudLicenseClient?: CloudLicenseClient,
-): void {
+): { resolveSession: (token: string, touch?: boolean) => AuthSession | null } {
   const cookieSessions = new Map<string, RemoteCookieRecord>()
   const routeIndex = new Map<string, RemoteRouteMapping>()
   for (const r of REMOTE_ROUTE_ALLOWLIST) {
     routeIndex.set(`${r.method} ${r.path}`, r)
   }
 
-  const getValidCookie = (request: FastifyRequest): RemoteCookieRecord | null => {
-    const raw = getSessionToken(request)
+  const resolveCookieRecord = (raw: string | null | undefined, touch = true): RemoteCookieRecord | null => {
     if (!raw) return null
     const rec = cookieSessions.get(raw)
     if (!rec) return null
@@ -216,8 +215,12 @@ export function registerRemoteModeInterceptor(
       cookieSessions.delete(raw)
       return null
     }
-    rec.lastActiveAt = now
+    if (touch) rec.lastActiveAt = now
     return rec
+  }
+
+  const getValidCookie = (request: FastifyRequest): RemoteCookieRecord | null => {
+    return resolveCookieRecord(getSessionToken(request), true)
   }
 
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
@@ -411,4 +414,13 @@ export function registerRemoteModeInterceptor(
       return reply.status(code).send({ error: 'RemoteModeError', message: msg, statusCode: code })
     }
   })
+
+  return {
+    resolveSession: (token: string, touch = false): AuthSession | null => {
+      if (!auth.status().needsSetup) return null
+      const rec = resolveCookieRecord(token, touch)
+      if (!rec) return null
+      return remotePos.currentSession()
+    },
+  }
 }

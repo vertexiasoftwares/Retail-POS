@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { createHash } from 'node:crypto';
 import type { AuthRepository } from '../electron/database/auth.mjs';
+import type { AuthSession } from '../src/types/auth.js';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -28,13 +29,21 @@ interface ConnectedClient {
 export class RealtimeSyncServer {
   private clients = new Set<ConnectedClient>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private remoteSessionResolver: ((token: string, touch?: boolean) => AuthSession | null) | null = null;
+
+  public setRemoteSessionResolver(resolver: (token: string, touch?: boolean) => AuthSession | null): void {
+    this.remoteSessionResolver = resolver;
+  }
 
   constructor(private readonly auth: AuthRepository) {
     // Periodic WS Ping heartbeat to clean up silently dropped Wi-Fi / LAN counters
     this.heartbeatTimer = setInterval(() => {
       const now = Date.now();
       for (const client of this.clients) {
-        if (now - client.lastSeenAt > 75_000 || !this.auth.authenticateToken(client.token, false)) {
+        const stillValid =
+          Boolean(this.auth.authenticateToken(client.token, false)) ||
+          Boolean(this.remoteSessionResolver?.(client.token, false));
+        if (now - client.lastSeenAt > 75_000 || !stillValid) {
           this.clients.delete(client);
           try {
             client.socket.destroy();
@@ -78,7 +87,10 @@ export class RealtimeSyncServer {
       return;
     }
 
-    const session = this.auth.authenticateToken(token, false);
+    const session =
+      this.auth.authenticateToken(token, false) ??
+      this.remoteSessionResolver?.(token, false) ??
+      null;
     if (!session) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();

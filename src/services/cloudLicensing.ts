@@ -309,20 +309,16 @@ export async function activateRetailLicense(key: string, businessId?: string): P
 
 export async function refreshRetailLicense(): Promise<CloudLicenseStatusOutput> {
   if (window.vertexia?.cloudLicense) {
-    try {
-      const res = await window.vertexia.cloudLicense.refresh()
-      window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
-      return res
-    } catch {}
+    const res = await window.vertexia.cloudLicense.refresh()
+    window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
+    return res
   }
 
   const reg = getStoredRegistration()
   const targetBizId = reg?.businessId || getRegistrationIdentity().businessId
 
-  try {
-    await postDirectCloudApi('refresh', { businessId: targetBizId, product: 'retail-pos' })
-    window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
-  } catch {}
+  await postDirectCloudApi('refresh', { businessId: targetBizId, product: 'retail-pos' })
+  window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
 
   return fetchCloudLicenseStatus()
 }

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
+import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
+
+import { refreshRetailLicense } from '../src/services/cloudLicensing.ts'
 
 import { createServer } from '../server-dist/server/server.mjs'
 import { VertexiaDatabase } from '../electron-dist/electron/database/database.mjs'
@@ -209,6 +212,35 @@ function makeCloudFetch(pool) {
   }
 }
 
+function probeWebSocketUpgrade(baseUrl, cookieHeader) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(baseUrl)
+    const req = http.request({
+      host: parsed.hostname,
+      port: Number(parsed.port),
+      path: '/api/events',
+      method: 'GET',
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+      },
+    })
+    req.on('upgrade', (_res, socket) => {
+      socket.destroy()
+      resolve(101)
+    })
+    req.on('response', res => {
+      res.resume()
+      resolve(res.statusCode ?? 0)
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
 test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, offline Main PC, and Local Shop isolation', async () => {
   const dirFresh = mkdtempSync(join(tmpdir(), 'vtx-srv-remote-'))
   const dirMain = mkdtempSync(join(tmpdir(), 'vtx-srv-main-'))
@@ -321,6 +353,11 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
     assert.equal(licStatusAfterLogin.accessAllowed, false)
     assert.equal(licStatusAfterLogin.businessId, 'biz_retail_existing_shop_123')
     assert.equal(licStatusAfterLogin.registration?.businessId, 'biz_retail_existing_shop_123')
+
+    // Remote Mode WebSocket /api/events: missing or invalid cookie -> 401; valid Remote Mode cookie -> 101
+    assert.equal(await probeWebSocketUpgrade(baseUrl, ''), 401)
+    assert.equal(await probeWebSocketUpgrade(baseUrl, 'vertexia_session=forged-token'), 401)
+    assert.equal(await probeWebSocketUpgrade(baseUrl, cookiePair), 101)
 
     // Concurrent/double login without logout is blocked (409)
     const dupLogin = await fetch(`${baseUrl}/api/auth/login`, {
@@ -462,6 +499,10 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
       headers: { cookie: reloginCookie },
     })
     assert.equal(deleteStaff.status, 200)
+
+    // Logout invalidates Remote Mode WebSocket /api/events immediately
+    await fetch(`${baseUrl2}/api/auth/logout`, { method: 'POST', headers: { cookie: reloginCookie } })
+    assert.equal(await probeWebSocketUpgrade(baseUrl2, reloginCookie), 401)
     freshDb.close()
 
     // 2. Existing Main Shop PC (needsSetup === false) continues using local SQLite + LAN counters!
@@ -492,7 +533,10 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
       body: JSON.stringify({ username: 'owner.local', password: 'LocalPass#2026' }),
     })
     assert.equal(mainLogin.status, 200)
+    const mainCookie = (mainLogin.headers.get('set-cookie') || '').split(';')[0]
     assert.equal((await mainLogin.json()).session.businessName, 'Main Local Shop')
+    assert.equal(await probeWebSocketUpgrade(mainUrl, mainCookie), 101)
+    assert.equal(await probeWebSocketUpgrade(mainUrl, 'vertexia_session=invalid-local'), 401)
     mainDb.close()
   } finally {
     if (srv1) await srv1.stop().catch(() => {})
@@ -500,5 +544,49 @@ test('Packaged browser-mode Fastify Remote Mode: cookie security, allowlist, off
     if (mainSrv) await mainSrv.stop().catch(() => {})
     try { rmSync(dirFresh, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch {}
     try { rmSync(dirMain, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch {}
+  }
+})
+
+test('refreshRetailLicense surfaces Electron IPC/server errors without falling back to browser localStorage identity', async () => {
+  const prevWindow = globalThis.window
+  const prevFetch = globalThis.fetch
+  const prevLocalStorage = globalThis.localStorage
+  let fetchCalled = false
+  let localStorageRead = false
+
+  globalThis.fetch = async () => {
+    fetchCalled = true
+    throw new Error('Should not fall through to postDirectCloudApi')
+  }
+  globalThis.localStorage = {
+    getItem() {
+      localStorageRead = true
+      return null
+    },
+    setItem() {},
+    removeItem() {},
+  }
+  globalThis.window = {
+    dispatchEvent() { return true },
+    vertexia: {
+      cloudLicense: {
+        refresh: async () => {
+          throw new Error('Device has not been activated with a license key yet.')
+        },
+      },
+    },
+  }
+
+  try {
+    await assert.rejects(
+      () => refreshRetailLicense(),
+      /Device has not been activated with a license key yet\./,
+    )
+    assert.equal(fetchCalled, false)
+    assert.equal(localStorageRead, false)
+  } finally {
+    globalThis.window = prevWindow
+    globalThis.fetch = prevFetch
+    globalThis.localStorage = prevLocalStorage
   }
 })

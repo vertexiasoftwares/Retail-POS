@@ -275,7 +275,8 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
 
   // 5b. Register Cloud Remote Mode interceptor when configured
   if (options.remotePos) {
-    registerRemoteModeInterceptor(app, auth, options.remotePos, options.cloudLicenseClient)
+    const remoteInterceptor = registerRemoteModeInterceptor(app, auth, options.remotePos, options.cloudLicenseClient)
+    syncServer.setRemoteSessionResolver(remoteInterceptor.resolveSession)
   }
 
   // 6. Register Modular Business Routes
