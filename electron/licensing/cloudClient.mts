@@ -218,6 +218,15 @@ export class CloudLicenseClient {
     return this.cache?.receipt ? String(this.cache.receipt) : null
   }
 
+  public clearReceiptCache(): void {
+    this.cache = null
+    try {
+      if (fs.existsSync(this.cachePath)) {
+        fs.unlinkSync(this.cachePath)
+      }
+    } catch {}
+  }
+
   public inspect(): CloudLicenseStatus {
     const base: CloudLicenseStatus = {
       status: 'ACTIVATION_REQUIRED',

@@ -9,27 +9,27 @@
     "api/cloud/health.ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/**"
+      "includeFiles": "cloud-mongo/**"
     },
     "api/v1/health.ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/**"
+      "includeFiles": "cloud-mongo/**"
     },
     "api/v1/auth/[action].ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/**"
+      "includeFiles": "cloud-mongo/**"
     },
     "api/v1/pos/[action].ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/**"
+      "includeFiles": "cloud-mongo/**"
     },
     "api/v1/sync/[action].ts": {
       "maxDuration": 15,
       "memory": 512,
-      "includeFiles": "cloud-pg/**"
+      "includeFiles": "cloud-mongo/**"
     }
   }
 }

@@ -157,6 +157,11 @@ export class HybridSyncEngine implements SyncController {
     return validated
   }
 
+  resetRegistrationState(): void {
+    this.hmacSecret = ''
+    this.registered = false
+  }
+
   getOrCreateDeviceKeypair(): { publicKeyPem: string; privateKeyPem: string; fingerprint: string } {
     if (!this.secretStore) {
       throw new Error('OS-backed secure credential storage (safeStorage) is unavailable. Cannot manage device keypair.')

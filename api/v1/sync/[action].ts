@@ -1,8 +1,7 @@
-import type { Pool } from 'pg'
-import { verifyLicenseOrTrialReceipt } from '../../../cloud-pg/auth/bootstrap.mjs'
-import { AuthError } from '../../../cloud-pg/auth/service.mjs'
-import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
-import { verifyNodeHmacRequest } from '../../../cloud-pg/sync/hmac.mjs'
+import { verifyLicenseOrTrialReceipt } from '../../../cloud-mongo/auth/bootstrap.mjs'
+import { AuthError } from '../../../cloud-mongo/auth/errors.mjs'
+import { getMongoContext, type MongoCloudContext } from '../../../cloud-mongo/db/client.mjs'
+import { verifyNodeHmacRequest } from '../../../cloud-mongo/sync/hmac.mjs'
 import {
   getSyncStatus,
   pullSyncEvents,
@@ -13,7 +12,7 @@ import {
   syncOwnerCredentials,
   type IncomingSyncEvent,
   type ProvisionStaffInput,
-} from '../../../cloud-pg/sync/service.mjs'
+} from '../../../cloud-mongo/sync/service.mjs'
 import { requireCloudAuth } from '../_lib/auth-middleware.js'
 import {
   applySecurityAndCors,
@@ -46,13 +45,13 @@ function parseJsonSafe<T = Record<string, unknown>>(raw: string): T {
 export async function handleSyncAction(
   req: ApiRequest,
   res: ApiResponse,
-  poolOverride?: Pool,
+  ctxOverride?: MongoCloudContext,
 ): Promise<void> {
   if (!applySecurityAndCors(req, res)) return
 
   const action = resolveAction(req)
   const method = String(req.method || 'GET').toUpperCase()
-  const pool = poolOverride ?? getPgPool()
+  const pool = ctxOverride ?? (await getMongoContext())
 
   try {
     if (action === 'register-node' && method === 'POST') {
@@ -110,7 +109,7 @@ export async function handleSyncAction(
       }
 
       const body = parseJsonSafe<{ sinceSeq?: number; limit?: number; originFilter?: 'all' | 'cloud_owner' | 'exclude_self' }>(rawBody)
-      const result = await pullSyncEvents(pool, nodeCtx, body)
+      const result = await pullSyncEvents(pool, nodeCtx, { afterSeq: body.sinceSeq ?? 0, limit: body.limit })
       sendJson(res, 200, result)
       return
     }
@@ -124,11 +123,9 @@ export async function handleSyncAction(
         try {
           const verifiedReceipt = verifyLicenseOrTrialReceipt(body.licenseReceipt.trim())
           if (verifiedReceipt.businessId) {
-            await pool.query(
-              `UPDATE businesses
-               SET license_business_id = $2, updated_at = NOW()
-               WHERE id = $1 AND license_business_id IS DISTINCT FROM $2`,
-              [nodeCtx.businessId, String(verifiedReceipt.businessId).trim().slice(0, 120)],
+            await pool.registryDb.collection('businesses').updateOne(
+              { id: nodeCtx.businessId },
+              { $set: { licenseBusinessId: String(verifiedReceipt.businessId).trim().slice(0, 120), updatedAt: new Date().toISOString() } },
             )
           }
         } catch {

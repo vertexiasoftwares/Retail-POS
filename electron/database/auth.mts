@@ -354,6 +354,29 @@ export class AuthRepository {
         const branch = this.db.prepare('SELECT id FROM branches WHERE business_id=? AND is_active=1 ORDER BY code LIMIT 1').get(businessId) as Row | undefined
         if (!owner || !branch) throw new Error('Existing business identity requires support before setup.')
         const time = this.now().toISOString()
+        const freshShopUuid = randomUUID()
+        // Clear any leftover operational, sync, or non-owner data so a new registration starts with an empty independent dataset.
+        const tablesToClear = [
+          'sale_item_costs', 'sale_return_items', 'sale_returns', 'manual_return_items', 'manual_returns',
+          'sale_payments', 'sale_items', 'held_sales', 'sales',
+          'supplier_payment_allocations', 'supplier_payments', 'supplier_ledger', 'supplier_profiles',
+          'purchase_items', 'purchases', 'suppliers',
+          'customer_receipts', 'customer_ledger',
+          'stock_value_movements', 'stock_values', 'movement_origins', 'stock_movements', 'stock_levels',
+          'stock_transfer_items', 'stock_transfers', 'products',
+          'expense_reversals', 'expense_postings', 'expenses',
+          'cash_movement_notes', 'cash_transactions', 'cash_shift_closings', 'cash_shifts',
+          'sync_outbox', 'sync_state', 'sync_conflicts', 'processed_cloud_events', 'sync_logs', 'entity_sync_state',
+          'audit_events', 'auth_sessions',
+        ]
+        for (const table of tablesToClear) {
+          this.db.prepare(`DELETE FROM ${table}`).run()
+        }
+        this.db.prepare("DELETE FROM customers WHERE id != 'customer-walk-in'").run()
+        this.db.prepare('DELETE FROM user_branches WHERE user_id != ?').run(String(owner.id))
+        this.db.prepare('DELETE FROM user_credentials WHERE user_id != ?').run(String(owner.id))
+        this.db.prepare('DELETE FROM users WHERE id != ?').run(String(owner.id))
+        this.db.prepare("INSERT INTO app_meta(key,value) VALUES ('shop_uuid',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(freshShopUuid)
         this.db.prepare('UPDATE businesses SET name=? WHERE id=?').run(businessName, businessId)
         this.db.prepare('UPDATE branches SET name=?,city=? WHERE id=?').run(branchName, city, String(branch.id))
         this.db.prepare("UPDATE users SET name=?,role='Owner',is_active=1 WHERE id=?").run(ownerName, String(owner.id))

@@ -1,4 +1,4 @@
-import { checkDatabaseHealth } from '../../cloud-pg/db/pool.mjs'
+import { checkMongoHealth } from '../../cloud-mongo/db/client.mjs'
 import { applySecurityAndCors, sendJson, type ApiRequest, type ApiResponse } from './_lib/http.js'
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
@@ -13,24 +13,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return
   }
 
-  const db = await checkDatabaseHealth()
-  const isDegraded = db.configured && !db.connected
-
-  sendJson(res, isDegraded ? 503 : 200, {
-    ok: !isDegraded,
-    service: 'vertexia-cloud-api',
-    version: 'v1',
-    architecture: 'single-shop-multi-counter',
-    runtime: 'vercel-serverless',
-    database: {
-      engine: 'postgresql',
-      configured: db.configured,
-      connected: db.connected,
-      latencyMs: db.latencyMs,
-      appliedMigrations: db.appliedMigrations,
-      latestMigration: db.latestMigration,
-      ...(db.error ? { error: 'Database connectivity check failed.' } : {}),
-    },
-    timestamp: new Date().toISOString(),
-  })
+  try {
+    const db = await checkMongoHealth()
+    sendJson(res, 200, {
+      ok: true,
+      service: 'vertexia-cloud-api',
+      version: 'v1',
+      architecture: 'database-per-business-mongodb',
+      runtime: 'vercel-serverless',
+      database: {
+        engine: 'mongodb',
+        configured: true,
+        connected: db.ok,
+        latencyMs: db.latencyMs,
+      },
+      timestamp: new Date().toISOString(),
+    })
+  } catch {
+    sendJson(res, 503, {
+      ok: false,
+      service: 'vertexia-cloud-api',
+      version: 'v1',
+      architecture: 'database-per-business-mongodb',
+      runtime: 'vercel-serverless',
+      database: {
+        engine: 'mongodb',
+        configured: Boolean(process.env.MONGODB_URI || process.env.VERTEXIA_MONGO_URI),
+        connected: false,
+        error: 'Database connectivity check failed.',
+      },
+      timestamp: new Date().toISOString(),
+    })
+  }
 }

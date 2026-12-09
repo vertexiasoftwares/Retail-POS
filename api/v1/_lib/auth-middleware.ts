@@ -1,10 +1,9 @@
-import type { Pool } from 'pg'
 import {
   authenticateAccessToken,
   AuthError,
   type AuthenticatedPrincipal,
-} from '../../../cloud-pg/auth/service.mjs'
-import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
+} from '../../../cloud-mongo/auth/service.mjs'
+import { getMongoContext, type MongoCloudContext } from '../../../cloud-mongo/db/client.mjs'
 import {
   parseCookies,
   verifyCsrfCookieHeader,
@@ -18,7 +17,8 @@ export async function requireCloudAuth(
   options: {
     permission?: string
     requestedBusinessId?: string
-    pool?: Pool
+    pool?: MongoCloudContext
+    ctx?: MongoCloudContext
     allowMustChangePassword?: boolean
   } = {},
 ): Promise<AuthenticatedPrincipal> {
@@ -48,12 +48,21 @@ export async function requireCloudAuth(
     }
   }
 
-  const pool = options.pool ?? getPgPool()
-  return authenticateAccessToken(
-    pool,
-    token,
-    options.permission,
-    options.requestedBusinessId,
-    Boolean(options.allowMustChangePassword),
-  )
+  const ctx = options.ctx ?? options.pool ?? (await getMongoContext())
+  const principal = await authenticateAccessToken(ctx, token, {
+    allowMustChangePassword: Boolean(options.allowMustChangePassword),
+  })
+
+  if (options.requestedBusinessId && principal.businessId !== options.requestedBusinessId) {
+    throw new AuthError(403, 'TenantMismatch', 'Authenticated session does not belong to this business.')
+  }
+  if (
+    options.permission &&
+    principal.role !== 'OWNER' &&
+    !principal.permissions.includes(options.permission)
+  ) {
+    throw new AuthError(403, 'Forbidden', `Missing required permission: ${options.permission}`)
+  }
+
+  return principal
 }

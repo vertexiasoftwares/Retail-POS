@@ -1,16 +1,15 @@
-import type { Pool } from 'pg'
 import {
   autoConnectShop,
   completeShopBootstrap,
   issueBootstrapChallenge,
-} from '../../../cloud-pg/auth/bootstrap.mjs'
+} from '../../../cloud-mongo/auth/bootstrap.mjs'
 import {
   activateShopDevice,
   changeOwnPassword,
   loginWithShopUsername,
   resetStaffTempPassword,
   updateStaffMembership,
-} from '../../../cloud-pg/auth/unified.mjs'
+} from '../../../cloud-mongo/auth/unified.mjs'
 import {
   AuthError,
   listDevices,
@@ -24,9 +23,9 @@ import {
   resetPasswordWithToken,
   revokeDevice,
   revokeUserSession,
-} from '../../../cloud-pg/auth/service.mjs'
-import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
-import { verifyPassword } from '../../../cloud-pg/auth/crypto.mjs'
+} from '../../../cloud-mongo/auth/service.mjs'
+import { getMongoContext, type MongoCloudContext } from '../../../cloud-mongo/db/client.mjs'
+import { verifyPassword } from '../../../cloud-mongo/auth/crypto.mjs'
 import { requireCloudAuth } from '../_lib/auth-middleware.js'
 import {
   applySecurityAndCors,
@@ -63,13 +62,13 @@ function getQueryParam(req: ApiRequest, key: string): string {
 export async function handleAuthAction(
   req: ApiRequest,
   res: ApiResponse,
-  poolOverride?: Pool,
+  ctxOverride?: MongoCloudContext,
 ): Promise<void> {
   if (!applySecurityAndCors(req, res)) return
 
   const action = resolveAction(req)
   const method = String(req.method || 'GET').toUpperCase()
-  const pool = poolOverride ?? getPgPool()
+  const pool = ctxOverride ?? (await getMongoContext())
 
   try {
     if (action === 'register' && method === 'POST') {
@@ -89,16 +88,12 @@ export async function handleAuthAction(
     }
 
     if (action === 'bootstrap-challenge' && method === 'POST') {
-      const body = await readJsonBody(req)
-      const challenge = await issueBootstrapChallenge(pool, body)
-      sendJson(res, 200, challenge)
+      await issueBootstrapChallenge()
       return
     }
 
     if (action === 'bootstrap-shop' && method === 'POST') {
-      const body = await readJsonBody(req)
-      const result = await completeShopBootstrap(pool, body)
-      sendJson(res, 201, result)
+      await completeShopBootstrap()
       return
     }
 
@@ -139,12 +134,8 @@ export async function handleAuthAction(
       if (!pw) {
         throw new AuthError(400, 'ValidationError', 'Password is required.')
       }
-      const userRes = await pool.query<{ password_hash: string }>(
-        'SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE LIMIT 1',
-        [principal.userId],
-      )
-      const row = userRes.rows[0]
-      if (!row || !(await verifyPassword(pw, row.password_hash))) {
+      const userRow = await pool.registryDb.collection<any>('users').findOne({ id: principal.userId, isActive: true })
+      if (!userRow || !(await verifyPassword(pw, String(userRow.passwordHash || '')))) {
         throw new AuthError(401, 'InvalidPassword', 'Incorrect login password.')
       }
       sendJson(res, 200, { ok: true })
@@ -153,32 +144,23 @@ export async function handleAuthAction(
 
     if (action === 'me' && method === 'GET') {
       const principal = await requireCloudAuth(req, { pool, allowMustChangePassword: true })
-      const mRes = await pool.query<{
-        username: string | null
-        allowed_tabs: unknown
-        must_change_password: boolean
-        security_version: number
-      }>(
-        `SELECT username, allowed_tabs, COALESCE(must_change_password, FALSE) AS must_change_password,
-                COALESCE(security_version, credential_version) AS security_version
-         FROM business_memberships
-         WHERE business_id = $1 AND user_id = $2 LIMIT 1`,
-        [principal.businessId, principal.userId],
-      )
-      const meta = mRes.rows[0]
+      const mem = await pool.registryDb.collection<any>('business_memberships').findOne({
+        businessId: principal.businessId,
+        userId: principal.userId,
+      })
       sendJson(res, 200, {
         session: {
           userId: principal.userId,
           shopUuid: principal.shopUuid,
           branchId: 'branch-main',
           shopName: principal.businessName,
-          username: meta?.username || principal.email || principal.fullName,
+          username: mem?.username || principal.email || principal.fullName,
           name: principal.fullName,
           role: principal.role,
           permissions: principal.permissions,
-          allowedTabs: Array.isArray(meta?.allowed_tabs) ? meta.allowed_tabs.map(String) : undefined,
-          mustChangePassword: Boolean(meta?.must_change_password),
-          credentialVersion: Number(meta?.security_version ?? principal.credentialVersion),
+          allowedTabs: Array.isArray(mem?.allowedTabs) ? mem.allowedTabs.map(String) : undefined,
+          mustChangePassword: Boolean(mem?.mustChangePassword),
+          credentialVersion: Number(mem?.securityVersion ?? principal.credentialVersion),
         },
       })
       return
@@ -272,12 +254,8 @@ export async function handleAuthAction(
       if (!pw) {
         throw new AuthError(400, 'ValidationError', 'Password is required.')
       }
-      const userRes = await pool.query<{ password_hash: string }>(
-        'SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE LIMIT 1',
-        [principal.userId],
-      )
-      const row = userRes.rows[0]
-      if (!row || !(await verifyPassword(pw, row.password_hash))) {
+      const userRow = await pool.registryDb.collection<any>('users').findOne({ id: principal.userId, isActive: true })
+      if (!userRow || !(await verifyPassword(pw, String(userRow.passwordHash || '')))) {
         throw new AuthError(401, 'InvalidPassword', 'Incorrect login password.')
       }
       sendJson(res, 200, { ok: true })

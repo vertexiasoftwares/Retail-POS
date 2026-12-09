@@ -1,5 +1,4 @@
-import type { Pool } from 'pg'
-import { getPgPool } from '../../../cloud-pg/db/pool.mjs'
+import { getMongoContext, type MongoCloudContext } from '../../../cloud-mongo/db/client.mjs'
 import {
   adjustRemoteStock,
   closeRemoteShift,
@@ -29,7 +28,7 @@ import {
   upsertRemoteCustomer,
   upsertRemoteProduct,
   upsertRemoteSupplier,
-} from '../../../cloud-pg/pos/service.mjs'
+} from '../../../cloud-mongo/pos/service.mjs'
 import { requireCloudAuth } from '../_lib/auth-middleware.js'
 import {
   applySecurityAndCors,
@@ -60,13 +59,13 @@ function getQueryParam(req: ApiRequest, key: string): string {
 export async function handlePosAction(
   req: ApiRequest,
   res: ApiResponse,
-  poolOverride?: Pool,
+  ctxOverride?: MongoCloudContext,
 ): Promise<void> {
   if (!applySecurityAndCors(req, res)) return
 
   const action = resolveAction(req)
   const method = String(req.method || 'GET').toUpperCase()
-  const pool = poolOverride ?? getPgPool()
+  const pool = ctxOverride ?? (await getMongoContext())
 
   try {
     if (action === 'dashboard' && method === 'GET') {

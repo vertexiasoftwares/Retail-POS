@@ -46,3 +46,6 @@ remote-dist/
 server-dist/
 installer-dist/
 dist-inno/
+
+.vercel
+.env*

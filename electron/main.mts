@@ -387,10 +387,9 @@ function registerIpc() {
     return { ...(auth?.status() ?? { needsSetup: false, businessName: 'Vertexia data recovery', session: null }), notice: restoreNotice }
   })
   handle('auth:setup', async (_event, input) => {
+    cloudLicense?.clearReceiptCache()
+    syncEngine?.resetRegistrationState()
     const session = await auth!.setup(input as BusinessSetupInput)
-    if (syncEngine?.status().linked) {
-      void syncEngine.syncOwnerCredentials().catch(() => {})
-    }
     return session
   })
   handle('auth:login', async (_event, username, password) => {
