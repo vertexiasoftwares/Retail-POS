@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { AuthError } from '../../../cloud-pg/auth/service.mjs'
+import { AuthError } from '../../../cloud-mongo/auth/errors.mjs'
 
 export interface ApiRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>
