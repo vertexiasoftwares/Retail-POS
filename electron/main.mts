@@ -411,7 +411,12 @@ function registerIpc() {
         if (token) {
           try {
             await cloudLicense.activateAutomatic(remotePos.getCloudUrl(), token, reg?.businessId)
-          } catch (err: unknown) {
+          } catch (err: any) {
+            const code = String(err?.code || '')
+            if (['SUSPENDED', 'EXPIRED', 'DEVICE_RELEASED', 'NO_LICENSE', 'PRODUCT_MISMATCH'].includes(code)) {
+              await remotePos.logout().catch(() => {})
+              throw new Error(err?.message || 'License is not active. Contact Vertexia.')
+            }
             console.warn(
               '[CloudLicense] Automatic keyless activation on Owner login did not complete:',
               err instanceof Error ? err.message : String(err),
@@ -659,15 +664,33 @@ function registerIpc() {
   handle('pos:resume-held-sale', (_event, id: unknown) => database!.resumePosSale(requiredId(id)))
   handle('pos:delete-held-sale', (_event, id: unknown) => database!.deleteHeldPosSale(requiredId(id)))
   handle('pos:open-shift', (_event, branchId: unknown, openingCashPaisa: unknown, operationId: unknown, note: unknown, counterId: unknown) => database!.openPosShift(requiredId(branchId),requiredInteger(openingCashPaisa,'opening cash'),operationId as string | undefined, typeof note === 'string' ? note : undefined, typeof counterId === 'string' ? counterId : undefined))
-  handle('pos:create-product', (_event, branchId: unknown, input: unknown) => database!.createPosProduct(requiredId(branchId),input as PosCreateProductInput))
+  handle('pos:create-product', (_event, branchId: unknown, input: unknown) => {
+    const result = database!.createPosProduct(requiredId(branchId),input as PosCreateProductInput)
+    void syncEngine?.triggerNow().catch(() => {})
+    return result
+  })
   handle('pos:create-customer', (_event, input: unknown) => database!.createPosCustomer(input as PosCreateCustomerInput))
   handle('products:list', (_event, query: unknown) => database!.listProducts(query as ProductCatalogQuery))
-  handle('products:save', (_event, branchId: unknown, input: unknown) => database!.saveProduct(requiredId(branchId),input as ProductSaveInput))
-  handle('products:toggle-status', (_event, branchId: unknown, id: unknown) => database!.toggleProductStatus(requiredId(branchId),requiredId(id)))
-  handle('products:delete', (_event, branchId: unknown, id: unknown) => database!.deleteProduct(requiredId(branchId),requiredId(id)))
+  handle('products:save', (_event, branchId: unknown, input: unknown) => {
+    const result = database!.saveProduct(requiredId(branchId),input as ProductSaveInput)
+    void syncEngine?.triggerNow().catch(() => {})
+    return result
+  })
+  handle('products:toggle-status', (_event, branchId: unknown, id: unknown) => {
+    const result = database!.toggleProductStatus(requiredId(branchId),requiredId(id))
+    void syncEngine?.triggerNow().catch(() => {})
+    return result
+  })
+  handle('products:delete', (_event, branchId: unknown, id: unknown) => {
+    const result = database!.deleteProduct(requiredId(branchId),requiredId(id))
+    void syncEngine?.triggerNow().catch(() => {})
+    return result
+  })
   handle('products:import-csv', (_event, branchId: unknown, csv: unknown) => {
     if(typeof csv!=='string') throw new Error('Invalid CSV file.')
-    return database!.importProductsCsv(requiredId(branchId),csv)
+    const result = database!.importProductsCsv(requiredId(branchId),csv)
+    void syncEngine?.triggerNow().catch(() => {})
+    return result
   })
   handle('products:export-csv', async (_event, branchId: unknown) => {
     const result=await dialog.showSaveDialog(mainWindow!,{ title:'Export Products',defaultPath:`vertexia-products-${new Date().toISOString().slice(0,10)}.csv`,filters:[{name:'CSV file',extensions:['csv']}] })

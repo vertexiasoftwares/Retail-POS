@@ -158,12 +158,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
-  const acceptSession = (session: AuthSession) =>
+  const acceptSession = (session: AuthSession) => {
     setStatus(value => ({
       needsSetup: false,
       businessName: value?.businessName === session.businessName ? value.businessName : session.businessName,
       session,
     }))
+    void refresh()
+  }
 
   const session = status?.session ?? null
   const value: AuthValue = {

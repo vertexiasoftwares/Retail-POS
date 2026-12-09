@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import JsBarcode from 'jsbarcode'
 import { Icon } from '../../shared/ui/Icon'
@@ -1337,6 +1337,37 @@ function ProductsScreen({ controller }: { controller: ProductsController }) {
   )
 }
 
+class ProductsErrorBoundary extends Component<
+  { children: ReactNode; onRetry: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-6 max-w-lg mx-auto my-10 rounded-xl border border-red-200 bg-red-50 text-red-900">
+          <h2 className="text-lg font-semibold mb-2">Unable to display Products</h2>
+          <p className="text-sm mb-4">{this.state.error.message || 'An unexpected error occurred loading products.'}</p>
+          <button
+            type="button"
+            className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium"
+            onClick={() => {
+              this.setState({ error: null })
+              this.props.onRetry()
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function ProductsPage(props: PageProps) {
   const controller = useProductsCatalog()
   return (
@@ -1346,7 +1377,9 @@ export default function ProductsPage(props: PageProps) {
       className="products-app"
       header={() => <ProductsHeader onNavigate={props.onNavigate} />}
     >
-      <ProductsScreen controller={controller} />
+      <ProductsErrorBoundary onRetry={() => void controller.refresh()}>
+        <ProductsScreen controller={controller} />
+      </ProductsErrorBoundary>
     </PageShell>
   )
 }

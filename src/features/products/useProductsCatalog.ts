@@ -24,8 +24,21 @@ export function useProductsCatalog() {
 
   const refresh=useCallback(async() => {
     if(!window.vertexia){setError('Desktop database is unavailable. Start Vertexia with npm run dev:desktop.');setLoading(false);return}
-    try { const data=await window.vertexia.products.list({branchId:branchId,search,category,brand,status,page,pageSize});setResult(data);setError('');if(data.page!==page)setPage(data.page) }
-    catch(cause){setError(cause instanceof Error?cause.message:'Products could not be loaded.')}
+    try {
+      const data=await window.vertexia.products.list({branchId:branchId,search,category,brand,status,page,pageSize})
+      if(!data||!Array.isArray(data.products))throw new Error('Products catalog response was invalid.')
+      const normalized:ProductCatalogResult={
+        products:data.products,
+        total:Number.isFinite(data.total)?data.total:data.products.length,
+        page:Number.isFinite(data.page)?data.page:1,
+        pageSize:Number.isFinite(data.pageSize)?data.pageSize:pageSize,
+        pageCount:Number.isFinite(data.pageCount)?data.pageCount:1,
+        categories:Array.isArray(data.categories)?data.categories:[],
+        brands:Array.isArray(data.brands)?data.brands:[],
+      }
+      setResult(normalized);setError('');if(normalized.page!==page)setPage(normalized.page)
+    }
+    catch(cause){setResult(emptyResult);setError(cause instanceof Error?cause.message:'Products could not be loaded.')}
     finally{setLoading(false)}
   },[branchId,search,category,brand,status,page,pageSize])
 

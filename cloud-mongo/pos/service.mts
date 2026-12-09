@@ -156,7 +156,33 @@ export async function listRemoteProducts(
   ])
   const stockMap = new Map(stocks.map(s => [String(s.productId), Number(s.quantityMilli ?? 0)]))
   return {
-    products: products.map(p => ({ ...p, stockMilli: stockMap.get(String(p.id)) ?? 0 })),
+    ok: true,
+    products: products.map(p => {
+      const stockMilli = stockMap.get(String(p.id)) ?? 0
+      const purchasePricePaisa = Number(p.purchasePricePaisa ?? p.cost_price_paisa ?? 0)
+      const sellingPricePaisa = Number(p.sellingPricePaisa ?? p.selling_price_paisa ?? 0)
+      const mrpPaisa = Number(p.mrpPaisa ?? p.mrp_paisa ?? sellingPricePaisa)
+      const minimumStockMilli = Number(p.minimumStockMilli ?? p.low_stock_milli ?? 0)
+      const isActive = p.isDeleted !== true && p.is_active !== false
+      return {
+        ...p,
+        purchasePricePaisa,
+        sellingPricePaisa,
+        mrpPaisa,
+        minimumStockMilli,
+        stockMilli,
+        cost_price_paisa: purchasePricePaisa,
+        purchase_price_paisa: purchasePricePaisa,
+        selling_price_paisa: sellingPricePaisa,
+        mrp_paisa: mrpPaisa,
+        low_stock_milli: minimumStockMilli,
+        minimum_stock_milli: minimumStockMilli,
+        quantity_milli: stockMilli,
+        is_active: isActive,
+        created_at: p.createdAt || p.created_at || new Date().toISOString(),
+        updated_at: p.updatedAt || p.updated_at || new Date().toISOString(),
+      }
+    }),
   }
 }
 
@@ -165,6 +191,11 @@ export async function upsertRemoteProduct(ctx: MongoCloudContext, _principal: Au
   const id = String(input.id || randomUUID())
   const nowIso = new Date().toISOString()
   const isDeleted = Boolean(input.isDeleted || input.isActive === false)
+  const purchasePricePaisa = Number(input.purchasePricePaisa ?? input.costPricePaisa ?? 0)
+  const sellingPricePaisa = Number(input.sellingPricePaisa ?? 0)
+  const mrpPaisa = Number(input.mrpPaisa ?? sellingPricePaisa)
+  const minimumStockMilli = Number(input.minimumStockMilli ?? input.lowStockMilli ?? 0)
+  const stockValue = input.stockMilli ?? input.openingStockMilli
   const doc = {
     id,
     sku: input.sku ?? null,
@@ -174,9 +205,10 @@ export async function upsertRemoteProduct(ctx: MongoCloudContext, _principal: Au
     brand: input.brand ? String(input.brand) : null,
     unit: String(input.unit || 'Piece'),
     visualKind: String(input.visualKind || 'default'),
-    purchasePricePaisa: Number(input.purchasePricePaisa ?? 0),
-    sellingPricePaisa: Number(input.sellingPricePaisa ?? 0),
-    minimumStockMilli: Number(input.minimumStockMilli ?? 0),
+    purchasePricePaisa,
+    sellingPricePaisa,
+    mrpPaisa,
+    minimumStockMilli,
     isDeleted,
     updatedAt: nowIso,
   }
@@ -185,14 +217,14 @@ export async function upsertRemoteProduct(ctx: MongoCloudContext, _principal: Au
     { $set: doc, $setOnInsert: { createdAt: nowIso } },
     { upsert: true },
   )
-  if (input.stockMilli !== undefined) {
+  if (stockValue !== undefined) {
     await db.collection('stock_levels').updateOne(
       { productId: id },
-      { $set: { productId: id, quantityMilli: Number(input.stockMilli), updatedAt: nowIso } },
+      { $set: { productId: id, quantityMilli: Number(stockValue), updatedAt: nowIso } },
       { upsert: true },
     )
   }
-  await appendBusinessSyncEvent(db, 'product', id, isDeleted ? 'delete' : 'upsert', { ...doc, stockMilli: input.stockMilli })
+  await appendBusinessSyncEvent(db, 'product', id, isDeleted ? 'delete' : 'upsert', { ...doc, stockMilli: stockValue })
   return { ok: true, product: doc }
 }
 

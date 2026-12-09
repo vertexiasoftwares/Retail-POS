@@ -634,30 +634,49 @@ export class CloudRemoteSessionManager {
 
       case 'products:list': {
         const q = (args[0] || {}) as any
-        const data = await this.requestJson<{ products: any[] }>('/api/v1/pos/products')
+        const data = await this.requestJson<{ products?: any[] }>('/api/v1/pos/products')
+        const rawList = Array.isArray(data?.products) ? data.products : []
+        const allRows = rawList.map(p => ({
+          id: String(p.id || ''),
+          kind: 'product' as const,
+          name: String(p.name || ''),
+          barcode: String(p.barcode || ''),
+          sku: String(p.sku || ''),
+          category: String(p.category || 'General'),
+          subcategory: String(p.subcategory || ''),
+          brand: String(p.brand || ''),
+          unit: String(p.unit || 'pcs'),
+          purchasePricePaisa: Number(p.cost_price_paisa ?? p.purchase_price_paisa ?? p.purchasePricePaisa ?? 0),
+          sellingPricePaisa: Number(p.selling_price_paisa ?? p.sellingPricePaisa ?? 0),
+          mrpPaisa: Number(p.mrp_paisa ?? p.mrpPaisa ?? p.selling_price_paisa ?? p.sellingPricePaisa ?? 0),
+          minimumStockMilli: Number(p.low_stock_milli ?? p.minimum_stock_milli ?? p.minimumStockMilli ?? 0),
+          stockMilli: Number(p.quantity_milli ?? p.stockMilli ?? 0),
+          status: (p.is_active === false || p.isDeleted === true ? 'inactive' : 'active') as 'active' | 'inactive',
+          imageDataUrl: p.imageDataUrl ?? null,
+          createdAt: String(p.created_at || p.createdAt || new Date().toISOString()),
+          updatedAt: String(p.updated_at || p.updatedAt || new Date().toISOString()),
+        }))
+        const categories = [...new Set(allRows.map(p => p.category).filter(Boolean))].sort()
+        const brands = [...new Set(allRows.map(p => p.brand).filter(Boolean))].sort()
         const search = String(q.search || '').trim().toLowerCase()
-        const rows = (data.products || [])
-          .map(p => ({
-            id: p.id,
-            kind: 'product',
-            name: p.name,
-            barcode: p.barcode || '',
-            sku: p.sku || '',
-            category: p.category || 'General',
-            subcategory: p.subcategory || '',
-            brand: p.brand || '',
-            unit: p.unit || 'pcs',
-            purchasePricePaisa: Number(p.cost_price_paisa ?? 0),
-            sellingPricePaisa: Number(p.selling_price_paisa ?? 0),
-            mrpPaisa: Number(p.mrp_paisa ?? p.selling_price_paisa ?? 0),
-            minimumStockMilli: Number(p.low_stock_milli ?? 0),
-            stockMilli: Number(p.quantity_milli ?? 0),
-            status: p.is_active === false ? 'inactive' : 'active',
-            createdAt: p.created_at || new Date().toISOString(),
-            updatedAt: p.updated_at || new Date().toISOString(),
-          }))
-          .filter(p => !search || p.name.toLowerCase().includes(search) || p.sku.toLowerCase().includes(search) || p.barcode.includes(search))
-        return { products: rows, total: rows.length, page: 1, pageSize: rows.length || 50, pageCount: 1 }
+        const catFilter = q.category && q.category !== 'all' ? String(q.category) : ''
+        const brandFilter = q.brand && q.brand !== 'all' ? String(q.brand) : ''
+        const statusFilter = q.status && q.status !== 'all' ? String(q.status) : ''
+        const filtered = allRows.filter(p => {
+          if (search && !p.name.toLowerCase().includes(search) && !p.sku.toLowerCase().includes(search) && !p.barcode.toLowerCase().includes(search)) return false
+          if (catFilter && p.category !== catFilter) return false
+          if (brandFilter && p.brand !== brandFilter) return false
+          if (statusFilter === 'active' && p.status !== 'active') return false
+          if (statusFilter === 'inactive' && p.status !== 'inactive') return false
+          if (statusFilter === 'low_stock' && !(p.stockMilli > 0 && p.stockMilli <= p.minimumStockMilli)) return false
+          if (statusFilter === 'out_of_stock' && p.stockMilli > 0) return false
+          return true
+        })
+        const pageSize = Math.max(1, Number(q.pageSize || 12))
+        const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+        const page = Math.min(pageCount, Math.max(1, Number(q.page || 1)))
+        const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
+        return { products: paged, total: filtered.length, page, pageSize, pageCount, categories, brands }
       }
 
       case 'products:save': {
@@ -706,17 +725,17 @@ export class CloudRemoteSessionManager {
           this.requestJson<{ shifts: any[] }>('/api/v1/pos/shifts').catch(() => ({ shifts: [] })),
         ])
         const openShift = (shifts.shifts || []).find(sh => sh.status === 'open')
-        const products = (prods.products || []).filter(p => p.is_active !== false).map(p => ({
+        const products = (prods.products || []).filter(p => p.is_active !== false && p.isDeleted !== true).map(p => ({
           id: p.id,
           name: p.name,
           sku: p.sku || '',
           barcode: p.barcode || '',
           category: p.category || 'General',
           unit: p.unit || 'pcs',
-          sellingPricePaisa: Number(p.selling_price_paisa ?? 0),
-          mrpPaisa: Number(p.mrp_paisa ?? p.selling_price_paisa ?? 0),
-          stockMilli: Number(p.quantity_milli ?? 0),
-          minimumStockMilli: Number(p.low_stock_milli ?? 0),
+          sellingPricePaisa: Number(p.selling_price_paisa ?? p.sellingPricePaisa ?? 0),
+          mrpPaisa: Number(p.mrp_paisa ?? p.mrpPaisa ?? p.selling_price_paisa ?? p.sellingPricePaisa ?? 0),
+          stockMilli: Number(p.quantity_milli ?? p.stockMilli ?? 0),
+          minimumStockMilli: Number(p.low_stock_milli ?? p.minimum_stock_milli ?? p.minimumStockMilli ?? 0),
         }))
         return {
           branchId,
