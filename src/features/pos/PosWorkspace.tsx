@@ -42,6 +42,14 @@ function Catalog({
   selectedIndex: number
   onAdd: (product: PosProduct) => void
 }) {
+  useEffect(() => {
+    if (selectedIndex < 0) return
+    const el = document.querySelector('[data-selected-product="true"]')
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [selectedIndex])
+
   return (
     <div className="pos-catalog">
       <div className="product-grid">
@@ -52,6 +60,7 @@ function Catalog({
           return (
             <article
               className={`pos-product-card ${out ? 'out-of-stock' : ''} ${isKeyboardSelected ? 'keyboard-selected' : ''}`}
+              data-selected-product={isKeyboardSelected ? 'true' : undefined}
               key={product.id}
               role="button"
               tabIndex={out ? -1 : 0}
@@ -64,6 +73,9 @@ function Catalog({
                 }
               }}
             >
+              {isKeyboardSelected && !out && (
+                <span className="pos-kbd-badge">Enter ↵</span>
+              )}
               <div className="pos-product-picture">
                 <PosProductVisual kind={product.kind} category={product.category} name={product.name} />
               </div>
@@ -151,10 +163,14 @@ function BottomActions({
 
 function SalePanel({
   pos,
+  selectedCartIndex = -1,
+  onSelectCartIndex,
   onHeld: _onHeld,
   onOpenShift,
 }: {
   pos: PosController
+  selectedCartIndex?: number
+  onSelectCartIndex?: (idx: number) => void
   onHeld: () => void
   onOpenShift: () => void
 }) {
@@ -249,7 +265,12 @@ function SalePanel({
           </thead>
           <tbody>
             {pos.cart.map((row, index) => (
-              <tr key={row.id}>
+              <tr
+                key={row.id}
+                className={index === selectedCartIndex ? 'cart-row-selected' : undefined}
+                onClick={() => onSelectCartIndex?.(index)}
+                style={{ cursor: 'pointer' }}
+              >
                 <td>{index + 1}.</td>
                 <td>
                   <div className="sale-product">
@@ -483,6 +504,8 @@ function SalePanel({
 export function PosWorkspace({
   pos,
   search,
+  selectedCartIndex = -1,
+  onSelectCartIndex,
   onCustom,
   onHeld,
   onDiscount,
@@ -490,6 +513,8 @@ export function PosWorkspace({
 }: {
   pos: PosController
   search: string
+  selectedCartIndex?: number
+  onSelectCartIndex?: (idx: number) => void
   onCustom: () => void
   onHeld: () => void
   onDiscount: () => void
@@ -539,6 +564,18 @@ export function PosWorkspace({
     return () => window.removeEventListener('keydown', onGridKey)
   }, [products, selectedProductIndex, pos])
 
+  useEffect(() => {
+    const onAddSelected = () => {
+      const idx = selectedProductIndex >= 0 ? selectedProductIndex : 0
+      const picked = products[idx]
+      if (picked && picked.quantityMilli > 0) {
+        pos.addProduct(picked)
+      }
+    }
+    window.addEventListener('vertexia:pos-add-selected', onAddSelected)
+    return () => window.removeEventListener('vertexia:pos-add-selected', onAddSelected)
+  }, [products, selectedProductIndex, pos])
+
   const columns = Math.min(9, Math.max(1, (pos.data?.categories.length ?? 0) + 1))
   return (
     <motion.main className="pos-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
@@ -573,7 +610,7 @@ export function PosWorkspace({
           <span><strong>F3</strong> Clear</span>
         </div>
       </section>
-      <SalePanel pos={pos} onHeld={onHeld} onOpenShift={onOpenShift} />
+      <SalePanel pos={pos} selectedCartIndex={selectedCartIndex} onSelectCartIndex={onSelectCartIndex} onHeld={onHeld} onOpenShift={onOpenShift} />
     </motion.main>
   )
 }

@@ -115,21 +115,35 @@ export default function PosPage(props:PageProps) {
     return () => window.removeEventListener('keydown', shortcut)
   }, [pos, dialog, showScanner, search, selectedCartIndex])
 
-  const addSearchMatch=() => {
-    const query=search.trim().toLowerCase()
-    if(!query) return
-    const matches=(pos.data?.products ?? []).filter(product => product.barcode?.toLowerCase()===query || product.sku.toLowerCase()===query || product.name.toLowerCase()===query)
-    const fallback=(pos.data?.products ?? []).filter(product => `${product.name} ${product.sku} ${product.barcode ?? ''}`.toLowerCase().includes(query))
-    const product=matches[0] ?? (fallback.length===1 ? fallback[0] : undefined)
-    if(!product){pos.setError('No unique product matches this barcode or search.');return}
-    pos.addProduct(product);setSearch('')
+  const addSearchMatch = () => {
+    const query = search.trim().toLowerCase()
+    if (!query) {
+      window.dispatchEvent(new Event('vertexia:pos-add-selected'))
+      return
+    }
+    const matches = (pos.data?.products ?? []).filter(
+      product =>
+        product.barcode?.toLowerCase() === query ||
+        product.sku.toLowerCase() === query ||
+        product.name.toLowerCase() === query
+    )
+    const fallback = (pos.data?.products ?? []).filter(product =>
+      `${product.name} ${product.sku} ${product.barcode ?? ''}`.toLowerCase().includes(query)
+    )
+    const product = matches[0] ?? (fallback.length === 1 ? fallback[0] : undefined)
+    if (!product) {
+      window.dispatchEvent(new Event('vertexia:pos-add-selected'))
+      return
+    }
+    pos.addProduct(product)
+    setSearch('')
   }
 
   const header=(onMenu:()=>void) => <PosHeader ref={searchRef} onMenu={onMenu} data={pos.data} search={search} onSearch={setSearch} onSearchEnter={addSearchMatch} onScan={() => setShowScanner(true)} onOpenHeld={() => setDialog('held')} onNavigate={props.onNavigate} />
   let content
   if(pos.loading && !pos.data) content=<ShimmerLoading fullScreen={false} title="Vertexia Retail POS" subtitle="Loading products, customers & shift records…" />
   else if(pos.error && !pos.data) content=<main className="pos-runtime-state error"><Icon name="warning" size={30}/><h1>POS unavailable</h1><p>{pos.error}</p><button onClick={() => void pos.refresh()}>Retry</button></main>
-  else content=<PosWorkspace pos={pos} search={search} onCustom={() => setDialog('product')} onHeld={() => setDialog('held')} onDiscount={() => setDialog('discount')} onOpenShift={() => setDialog('shift')} />
+  else content=<PosWorkspace pos={pos} search={search} selectedCartIndex={selectedCartIndex} onSelectCartIndex={setSelectedCartIndex} onCustom={() => setDialog('product')} onHeld={() => setDialog('held')} onDiscount={() => setDialog('discount')} onOpenShift={() => setDialog('shift')} />
 
   return <PageShell {...props} activePage="POS" className="pos-app" header={header}>{content}{pos.error && pos.data && <div className="pos-toast error" role="alert"><Icon name="warning" size={17}/>{pos.error}<button onClick={() => pos.setError('')}>×</button></div>}{pos.notice && <div className="pos-toast success" role="status"><Icon name="check" size={17}/>{pos.notice}</div>}<PosDialogs dialog={dialog} pos={pos} onClose={() => setDialog(null)}/><ReceiptDialog pos={pos}/>{showScanner && <BarcodeScannerModal products={pos.data?.products ?? []} onAddProduct={product => pos.addProduct(product)} onClose={() => setShowScanner(false)} />}</PageShell>
 }
