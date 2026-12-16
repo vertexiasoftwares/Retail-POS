@@ -41,10 +41,9 @@ export default function PosPage(props:PageProps) {
         return
       }
       if (event.key === 'F3' || (event.shiftKey && event.key === 'Delete')) {
-        if (pos.cart.length && window.confirm('Clear the current sale?')) {
+        if (pos.cart.length) {
           event.preventDefault()
-          pos.clearCart()
-          pos.clearCustomer()
+          setDialog('clear')
         }
         return
       }
@@ -143,7 +142,7 @@ export default function PosPage(props:PageProps) {
   let content
   if(pos.loading && !pos.data) content=<ShimmerLoading fullScreen={false} title="Vertexia Retail POS" subtitle="Loading products, customers & shift records…" />
   else if(pos.error && !pos.data) content=<main className="pos-runtime-state error"><Icon name="warning" size={30}/><h1>POS unavailable</h1><p>{pos.error}</p><button onClick={() => void pos.refresh()}>Retry</button></main>
-  else content=<PosWorkspace pos={pos} search={search} selectedCartIndex={selectedCartIndex} onSelectCartIndex={setSelectedCartIndex} onCustom={() => setDialog('product')} onHeld={() => setDialog('held')} onDiscount={() => setDialog('discount')} onOpenShift={() => setDialog('shift')} />
+  else content=<PosWorkspace pos={pos} search={search} selectedCartIndex={selectedCartIndex} onSelectCartIndex={setSelectedCartIndex} onCustom={() => setDialog('product')} onHeld={() => setDialog('held')} onDiscount={() => setDialog('discount')} onClear={() => { if (pos.cart.length) setDialog('clear') }} onOpenShift={() => setDialog('shift')} />
 
   return <PageShell {...props} activePage="POS" className="pos-app" header={header}>{content}{pos.error && pos.data && <div className="pos-toast error" role="alert"><Icon name="warning" size={17}/>{pos.error}<button onClick={() => pos.setError('')}>×</button></div>}{pos.notice && <div className="pos-toast success" role="status"><Icon name="check" size={17}/>{pos.notice}</div>}<PosDialogs dialog={dialog} pos={pos} onClose={() => setDialog(null)}/><ReceiptDialog pos={pos}/>{showScanner && <BarcodeScannerModal products={pos.data?.products ?? []} onAddProduct={product => pos.addProduct(product)} onClose={() => setShowScanner(false)} />}</PageShell>
 }

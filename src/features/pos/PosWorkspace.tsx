@@ -117,14 +117,16 @@ function BottomActions({
   onCustom,
   onHeld,
   onDiscount,
+  onClear,
 }: {
   pos: PosController
   onCustom: () => void
   onHeld: () => void
   onDiscount: () => void
+  onClear: () => void
 }) {
   const clear = () => {
-    if (pos.cart.length && window.confirm('Remove all products from the current cart?')) pos.clearCart()
+    if (pos.cart.length) onClear()
   }
   const { can } = useAuth()
   return (
@@ -166,12 +168,14 @@ function SalePanel({
   selectedCartIndex = -1,
   onSelectCartIndex,
   onHeld: _onHeld,
+  onClear,
   onOpenShift,
 }: {
   pos: PosController
   selectedCartIndex?: number
   onSelectCartIndex?: (idx: number) => void
   onHeld: () => void
+  onClear: () => void
   onOpenShift: () => void
 }) {
   const cashInputRef = useRef<HTMLInputElement>(null)
@@ -229,10 +233,7 @@ function SalePanel({
           type="button"
           className="sale-clear-btn"
           onClick={() => {
-            if (pos.cart.length && window.confirm('Clear the current sale?')) {
-              pos.clearCart()
-              pos.clearCustomer()
-            }
+            if (pos.cart.length) onClear()
           }}
         >
           <span>×</span> Clear
@@ -509,6 +510,7 @@ export function PosWorkspace({
   onCustom,
   onHeld,
   onDiscount,
+  onClear,
   onOpenShift,
 }: {
   pos: PosController
@@ -518,6 +520,7 @@ export function PosWorkspace({
   onCustom: () => void
   onHeld: () => void
   onDiscount: () => void
+  onClear: () => void
   onOpenShift: () => void
 }) {
   const [category, setCategory] = useState('All')
@@ -584,7 +587,7 @@ export function PosWorkspace({
           <Categories categories={pos.data?.categories ?? []} selected={category} onSelect={setCategory} />
         </div>
         <Catalog products={products} selectedIndex={selectedProductIndex} onAdd={pos.addProduct} />
-        <BottomActions pos={pos} onCustom={onCustom} onHeld={onHeld} onDiscount={onDiscount} />
+        <BottomActions pos={pos} onCustom={onCustom} onHeld={onHeld} onDiscount={onDiscount} onClear={onClear} />
         <div
           style={{
             padding: '6px 12px',
@@ -610,7 +613,7 @@ export function PosWorkspace({
           <span><strong>F3</strong> Clear</span>
         </div>
       </section>
-      <SalePanel pos={pos} selectedCartIndex={selectedCartIndex} onSelectCartIndex={onSelectCartIndex} onHeld={onHeld} onOpenShift={onOpenShift} />
+      <SalePanel pos={pos} selectedCartIndex={selectedCartIndex} onSelectCartIndex={onSelectCartIndex} onHeld={onHeld} onClear={onClear} onOpenShift={onOpenShift} />
     </motion.main>
   )
 }

@@ -6,7 +6,7 @@ import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import type { PosController } from './usePos'
 import { formatPosMoney as money } from './pos-format'
 
-export type PosDialogName = 'product' | 'customer' | 'held' | 'discount' | 'shift' | null
+export type PosDialogName = 'product' | 'customer' | 'held' | 'discount' | 'shift' | 'clear' | null
 
 function Modal({
   title,
@@ -303,6 +303,61 @@ function DiscountDialog({ pos, onClose }: { pos: PosController; onClose: () => v
   )
 }
 
+function ClearSaleDialog({ pos, onClose }: { pos: PosController; onClose: () => void }) {
+  const confirm = () => {
+    pos.clearCart()
+    pos.clearCustomer()
+    onClose()
+  }
+  return (
+    <Modal title="Clear Current Sale?" onClose={onClose}>
+      <div className="pos-modal-form" style={{ gap: 14 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            padding: '12px 14px',
+            borderRadius: 10,
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            fontSize: 13.5,
+          }}
+        >
+          <Icon name="warning" size={20} />
+          <div>
+            <strong style={{ display: 'block', color: '#7f1d1d' }}>
+              Remove all {pos.cart.length} item{pos.cart.length === 1 ? '' : 's'} from cart?
+            </strong>
+            <span style={{ fontSize: 12, color: '#b91c1c' }}>
+              Current bill total ({money(pos.totalPaisa)}) and customer selection will be cleared.
+            </span>
+          </div>
+        </div>
+        <footer>
+          <button type="button" onClick={onClose}>
+            Cancel (Esc)
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={confirm}
+            style={{
+              background: '#dc2626',
+              borderColor: '#dc2626',
+              color: '#ffffff',
+              fontWeight: 700,
+            }}
+          >
+            Yes, Clear Cart
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  )
+}
+
 export function PosDialogs({ dialog, pos, onClose }: { dialog: PosDialogName; pos: PosController; onClose: () => void }) {
   return (
     <>
@@ -311,6 +366,7 @@ export function PosDialogs({ dialog, pos, onClose }: { dialog: PosDialogName; po
       {dialog === 'customer' && <CustomerDialog pos={pos} onClose={onClose} />}
       {dialog === 'held' && <HeldDialog pos={pos} onClose={onClose} />}
       {dialog === 'discount' && <DiscountDialog pos={pos} onClose={onClose} />}
+      {dialog === 'clear' && <ClearSaleDialog pos={pos} onClose={onClose} />}
     </>
   )
 }
