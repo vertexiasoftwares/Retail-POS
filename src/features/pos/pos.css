@@ -431,6 +431,16 @@
 .pos-product-card:not(.out-of-stock) {
   cursor: pointer;
 }
+.pos-product-picture > .pos-product-uploaded-img {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 100% !important;
+  min-height: 100% !important;
+  object-fit: contain !important;
+  padding: 4px;
+  background: #ffffff;
+  border-radius: 10px !important;
+}
 .pos-product-card.keyboard-selected {
   position: relative;
   border: 2px solid #7c3aed !important;
