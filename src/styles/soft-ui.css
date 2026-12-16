@@ -1,0 +1,292 @@
+/* Shared screen treatment; printed receipts and exported documents keep their layout. */
+@media screen {
+  .pos-soft-ui {
+    --soft-accent: #8055c9;
+    --soft-ink: #344054;
+    --soft-muted: #8490a1;
+    --soft-line: #e9edf2;
+    --soft-shadow: 0 2px 4px -2px rgb(16 24 40 / 4%), 0 5px 14px -10px rgb(16 24 40 / 8%);
+    background: #f8fafb;
+  }
+  .pos-soft-ui .main-shell { background: #f8fafb; }
+  .pos-soft-ui :is(.medkit-page-container, .products-page, .inventory-page, .sales-page, .customers-page, .purchases-page, .expenses-page, .reports-page, .identity-page, .recovery-content) {
+    padding: 22px 24px 20px;
+    background: #f8fafb;
+  }
+  .pos-soft-ui :is(.card, .medkit-card, .soft-panel, .recovery-card, .identity-panel, .catalog-table-card, .customers-table-card, .suppliers-table-card, .inventory-table-card, .inventory-movement-card, .inventory-side, .staff-table-card, .purchase-stat, .expense-stat, .report-stat, .customer-stat, .inventory-stat, .sales-kpi, .staff-stat) {
+    border-color: var(--soft-line) !important;
+    border-radius: 14px !important;
+    box-shadow: var(--soft-shadow) !important;
+    transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+  }
+  .pos-soft-ui :is(.medkit-card, .soft-panel, .recovery-card, .identity-panel, .catalog-table-card, .customers-table-card, .suppliers-table-card, .inventory-table-card) {
+    background: #fff;
+  }
+  .pos-soft-ui :is(.card, .medkit-card, .soft-panel, .recovery-card, .identity-panel):hover {
+    border-color: #e0e6ed !important;
+    box-shadow: 0 7px 20px -13px rgb(16 24 40 / 17%) !important;
+  }
+  .pos-soft-ui .medkit-top-banner {
+    padding: 19px 21px;
+    border-color: var(--soft-line);
+    border-radius: 14px;
+    box-shadow: var(--soft-shadow);
+    margin-bottom: 18px;
+  }
+  .pos-soft-ui .medkit-banner-icon,
+  .pos-soft-ui :is(.products-title, .inventory-title) > span {
+    width: 52px;
+    height: 52px;
+    border-radius: 13px;
+    color: var(--soft-accent);
+    background: #f0eafb;
+    box-shadow: none;
+  }
+  .pos-soft-ui .medkit-banner-icon > .icon,
+  .pos-soft-ui :is(.products-title, .inventory-title) > span > .icon { width: 29px; height: 29px; }
+  .pos-soft-ui .sidebar nav button .icon { width: 24px; height: 24px; }
+  .pos-soft-ui :is(.medkit-banner-titles h1, .products-title h1, .inventory-title h1, .sales-page-title h1) {
+    color: #263244;
+    font-size: 24px;
+    letter-spacing: -.65px;
+  }
+  .pos-soft-ui :is(.medkit-banner-titles p, .products-title p, .inventory-title p, .sales-page-title p) { color: var(--soft-muted); line-height: 1.5; }
+  .pos-soft-ui .medkit-stats-row { gap: 16px; margin-bottom: 18px; }
+  .pos-soft-ui .medkit-stat-card {
+    position: relative;
+    display: block;
+    padding: 18px;
+    border: 1px solid var(--soft-line);
+    border-radius: 14px;
+    box-shadow: var(--soft-shadow);
+    gap: 15px;
+  }
+  .pos-soft-ui .medkit-stat-card:hover { transform: translateY(-2px); }
+  .pos-soft-ui .medkit-stat-badge { width: 49px; height: 49px; border-radius: 12px; }
+  .pos-soft-ui .medkit-stat-card > .medkit-stat-badge { position: absolute; top: 18px; right: 18px; }
+  .pos-soft-ui .medkit-stat-card:has(.medkit-stat-badge) .medkit-stat-label { min-height: 35px; padding-right: 58px; margin-bottom: 12px; }
+  .pos-soft-ui .medkit-stat-badge .icon { width: 27px; height: 27px; }
+  .pos-soft-ui .medkit-stat-badge.purple { color: #9463d4; background: #f1eafa; }
+  .pos-soft-ui .medkit-stat-badge.green { color: #16a281; background: #e8f7f2; }
+  .pos-soft-ui .medkit-stat-badge.yellow { color: #d9993b; background: #fff5e5; }
+  .pos-soft-ui .medkit-stat-badge.red { color: #d9758e; background: #fceef2; }
+  .pos-soft-ui .medkit-stat-badge.blue { color: #6598cf; background: #edf4fc; }
+  .pos-soft-ui .medkit-stat-label { color: #7d8899; font-size: 12px; line-height: 1.4; }
+  .pos-soft-ui .medkit-stat-value { color: #344054; font-size: 26px; letter-spacing: -.6px; }
+  .pos-soft-ui .medkit-stat-meta { color: #98a2b3; font-size: 11px; }
+  .pos-soft-ui :is(.customer-stat, .purchase-stat, .expense-stat, .report-stat, .inventory-stat, .sales-kpi, .staff-stat) .round-icon {
+    width: 47px;
+    height: 47px;
+    border-radius: 12px;
+    box-shadow: none;
+    color: var(--tone, #8055c9);
+    background: color-mix(in srgb, var(--tone, #8055c9) 10%, white);
+  }
+  .pos-soft-ui :is(.customer-stat, .purchase-stat, .expense-stat, .report-stat, .inventory-stat, .sales-kpi, .staff-stat) .round-icon > .icon { width: 27px; height: 27px; }
+  .pos-soft-ui :is(.medkit-card-header, .sales-section-heading, .inventory-table-heading) { border-bottom-color: #f0f2f6; }
+  .pos-soft-ui :is(.medkit-card-header h2, .medkit-card-header h3, .sales-section-heading h2, .inventory-table-heading h2) { color: #344054; font-size: 15px; font-weight: 650; }
+  .pos-soft-ui :is(.medkit-card-header, .sales-section-heading, .inventory-table-heading) > .icon { width: 23px; height: 23px; }
+  .pos-soft-ui .medkit-card-header { padding: 16px 19px; gap: 12px; flex-wrap: wrap; }
+  .pos-soft-ui .medkit-card-body { padding: 18px 19px; }
+  .pos-soft-ui .medkit-table-wrap { min-height: 0; padding-bottom: 0; }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table, .customers-table-card table, .suppliers-table-card table, .sales-table-scroll table, .recovery-table table) { font-size: 13px !important; }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table, .customers-table-card table, .suppliers-table-card table, .sales-table-scroll table, .recovery-table table) th {
+    background: #fafbfc !important;
+    border-bottom-color: #edf0f4;
+    color: #8590a1 !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    letter-spacing: .45px;
+    padding: 12px !important;
+  }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table, .customers-table-card table, .suppliers-table-card table, .sales-table-scroll table, .recovery-table table) td {
+    padding: 12px !important;
+    border-bottom-color: #f0f2f6;
+    color: #536074 !important;
+    font-size: 12.5px !important;
+    line-height: 1.5;
+  }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table, .customers-table-card table, .suppliers-table-card table, .sales-table-scroll table) tbody tr { transition: background .16s ease; }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table, .customers-table-card table, .suppliers-table-card table, .sales-table-scroll table) tbody tr:hover { background: #fafbfe; }
+  .pos-soft-ui :is(.medkit-table, .catalog-table-card table, .inventory-table-card table) tbody tr:last-child td { border-bottom: 0; }
+  .pos-soft-ui .medkit-table td > strong { color: #344054; }
+  .pos-soft-ui .catalog-product strong { font-size: 12px; font-weight: 500; line-height: 1.5; }
+  .pos-soft-ui .medkit-status-pill { padding: 5px 10px; font-size: 11px; font-weight: 500; }
+  .pos-soft-ui .medkit-pagination { padding: 14px 18px; border-top-color: #f0f2f6; }
+  .pos-soft-ui :is(.medkit-tabs-row, .inventory-tabs, .product-category-tabs) { gap: 8px; }
+  .pos-soft-ui :is(.medkit-tab-btn, .inventory-tabs button, .product-category-tabs button, .sales-range-tabs button) { transition: background .18s ease, color .18s ease, border-color .18s ease; }
+  .pos-soft-ui :is(.medkit-tab-btn.active, .inventory-tabs button.active, .product-category-tabs button.active) {
+    background: #f1eafa;
+    color: #8055c9;
+    border-color: #e2d5f4;
+    box-shadow: none;
+    border-radius: 9px;
+  }
+  .pos-soft-ui :is(.medkit-btn-primary, .products-page-actions .primary, .sales-new, .sales-table-actions .primary, .inventory-table-heading .primary, .save-product, .add-customer) {
+    border: 1px solid #8055c9;
+    border-radius: 9px;
+    color: #fff;
+    background: #8055c9;
+    box-shadow: 0 3px 8px rgb(128 85 201 / 12%);
+    transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  .pos-soft-ui :is(.medkit-btn-primary, .products-page-actions .primary, .sales-new, .save-product, .add-customer):hover {
+    background: #7348bc;
+    box-shadow: 0 5px 13px rgb(128 85 201 / 19%);
+    transform: translateY(-1px);
+  }
+  .pos-soft-ui :is(.medkit-btn-secondary, .medkit-btn-clear, .medkit-btn-outline) {
+    border: 1px solid #e5e9f0;
+    background: #fff;
+    color: #667085;
+    border-radius: 9px;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 3%);
+  }
+  .pos-soft-ui :is(.medkit-btn-secondary, .medkit-btn-clear, .medkit-btn-outline):hover { background: #faf8fd; border-color: #d9cbea; color: #8055c9; }
+  .pos-soft-ui button > .icon { width: 20px; height: 20px; flex-shrink: 0; }
+  .pos-soft-ui :is(.medkit-btn-primary, .medkit-btn-outline, .save-product, .sales-new) > .icon { width: 21px; height: 21px; }
+  .pos-soft-ui :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea) {
+    border-color: #e3e8ef;
+    border-radius: 9px;
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  .pos-soft-ui :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):focus {
+    border-color: #b7a0d8;
+    box-shadow: 0 0 0 3px rgb(128 85 201 / 8%);
+    outline: none;
+  }
+  .pos-soft-ui .vx-select-trigger { border-radius: 9px !important; border-color: #e5e9f0 !important; box-shadow: 0 1px 2px rgb(16 24 40 / 3%) !important; }
+  .pos-soft-ui .vx-select-trigger.is-open,
+  .pos-soft-ui .vx-select-trigger:focus-visible { border-color: #b7a0d8 !important; box-shadow: 0 0 0 3px rgb(128 85 201 / 8%) !important; }
+  .pos-soft-ui :is(button, a, input, select, textarea):focus-visible { outline: 3px solid #d8c9ed; outline-offset: 2px; }
+  .pos-soft-ui :is(.pos-modal, .modal-card, .medkit-modal, .medkit-modal-card, .purchase-modal, .supplier-payment-modal, .add-product-panel, .sales-invoice-modal) {
+    border: 1px solid #e6e9f0;
+    border-radius: 16px;
+    box-shadow: 0 18px 55px -16px rgb(16 24 40 / 22%);
+  }
+  .pos-soft-ui .medkit-modal-card { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .pos-soft-ui .medkit-modal-card .medkit-modal-body { overflow-y: auto; }
+  .pos-soft-ui :is(.medkit-modal-backdrop, .modal-backdrop) { background: rgb(24 32 48 / 38%) !important; }
+  .pos-soft-ui :is(.pos-modal-backdrop, .product-modal-backdrop, .purchase-modal-backdrop, .sales-invoice-backdrop) { background: rgb(24 32 48 / 38%); backdrop-filter: blur(3px); }
+  .pos-soft-ui .soft-panel { background: #fff; }
+  .pos-soft-ui nav[aria-label='Settings sections'] button {
+    border-color: #e8ecf2 !important;
+    background: #fff !important;
+    color: #778294 !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+  }
+  .pos-soft-ui nav[aria-label='Settings sections'] button[aria-current='page'] {
+    background: #f1eafa !important;
+    border-color: #e2d5f4 !important;
+    color: #8055c9 !important;
+  }
+  .pos-soft-ui :is(.identity-panel, .recovery-card) h2 { color: #344054; font-size: 17px; }
+  .pos-soft-ui .app-pos-footer { margin-top: 0; background: #f8fafb; border-top-color: #edf0f4; box-shadow: none; color: #98a2b3; }
+  .pos-soft-ui .app-pos-footer :is(.footer-status-left, .shortcut-badge, .branch-meta-badge, .footer-clock) { color: #8a94a3; }
+  .pos-soft-ui .shortcut-badge kbd { background: #fff; border-color: #e6eaf0; color: #7d8899; }
+
+  /* Preserve the approved dashboard layout, with clearer icons and less empty space. */
+  .pos-soft-ui .dashboard.dashboard-soft { padding-bottom: 20px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stats-grid { gap: 16px; margin-bottom: 18px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card { min-height: 144px; padding-top: 18px; padding-bottom: 16px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card > .round-icon { width: 47px; height: 47px; top: 16px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card > .round-icon .icon { width: 28px; height: 28px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card p { margin-right: 56px; }
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card .stat-foot,
+  .pos-soft-ui .dashboard.dashboard-soft .stat-card .stat-link { margin-top: 12px; }
+  .pos-soft-ui .dashboard.dashboard-soft .card-heading h2 > .icon { width: 23px; height: 23px; }
+  .pos-soft-ui .dashboard.dashboard-soft .quick-action .round-icon { width: 42px; height: 42px; border-radius: 11px; }
+  .pos-soft-ui .dashboard.dashboard-soft .quick-action .round-icon .icon { width: 23px; height: 23px; }
+  .pos-soft-ui .dashboard.dashboard-soft .money-icon { width: 39px; height: 39px; border-radius: 10px; }
+  .pos-soft-ui .dashboard.dashboard-soft .money-icon .icon { width: 22px; height: 22px; }
+  .pos-soft-ui .dashboard.dashboard-soft .overview-grid,
+  .pos-soft-ui .dashboard.dashboard-soft .tables-grid { gap: 16px; margin-bottom: 18px; }
+  .pos-soft-ui .dashboard.dashboard-soft .bottom-grid { gap: 16px; }
+  .pos-soft-ui .dashboard.dashboard-soft .dashboard-empty { padding-block: 20px; }
+
+  /* Billing stays compact: size follows products/cart content instead of fixed tall panels. */
+  .pos-soft-ui.pos-app .pos-screen { grid-template-columns: minmax(0, 1.2fr) minmax(390px, 1fr); gap: 16px; padding: 18px; align-items: stretch; min-height: calc(100dvh - 72px); background: #f8fafb; }
+  .pos-soft-ui.pos-app .pos-products { padding: 0; border: 0; gap: 14px; grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; min-height: 100%; }
+  .pos-soft-ui.pos-app .pos-catalog { min-height: 0; max-height: max(320px, calc(100dvh - 260px)); overflow: auto; padding: 3px; }
+  .pos-soft-ui.pos-app .product-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+  .pos-soft-ui.pos-app .pos-product-card { min-height: 198px; padding: 12px; border-color: #e9edf2; border-radius: 13px; box-shadow: var(--soft-shadow); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+  .pos-soft-ui.pos-app .pos-product-card:hover { border-color: #d7c5ec; box-shadow: 0 8px 18px -11px rgb(128 85 201 / 24%); transform: translateY(-2px); }
+  .pos-soft-ui.pos-app .pos-product-picture { height: 90px; margin-bottom: 10px; }
+  .pos-soft-ui.pos-app .pos-product-picture > .pos-product-category-badge { width: 56px !important; height: 56px !important; min-width: 56px !important; min-height: 56px !important; border-radius: 14px !important; box-shadow: none !important; }
+  .pos-soft-ui.pos-app .pos-product-picture > .pos-product-category-badge > svg { width: 30px; height: 30px; }
+  .pos-soft-ui.pos-app .pos-product-card h3 { color: #475467; font-size: 12px; line-height: 1.45; margin-bottom: 10px; }
+  .pos-soft-ui.pos-app .pos-product-card > strong { color: #344054; font-size: 15px; }
+  .pos-soft-ui.pos-app .add-product { background: #eee6f8; color: #8055c9; border-color: #e3d7f3; border-radius: 9px; }
+  .pos-soft-ui.pos-app .pos-categories button { background: #fff; border-color: #e8ecf2; border-radius: 10px; box-shadow: none; }
+  .pos-soft-ui.pos-app .pos-categories button.active { background: #f1eafa; border-color: #d9c8ef; color: #8055c9; box-shadow: none; }
+  .pos-soft-ui.pos-app .pos-bottom-actions { padding: 0; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); height: auto; }
+  .pos-soft-ui.pos-app .pos-bottom-actions button { min-height: 64px; border-color: #e8ecf2; border-radius: 11px; background: #fff; box-shadow: var(--soft-shadow); }
+  .pos-soft-ui.pos-app .pos-bottom-actions strong { white-space: normal; font-size: 12px; line-height: 1.4; }
+  .pos-soft-ui.pos-app .pos-bottom-actions small { white-space: normal; font-size: 10px; line-height: 1.4; }
+  .pos-soft-ui.pos-app .sale-panel { min-height: 0; height: auto; margin: 0; display: flex; flex-direction: column; border: 1px solid #e9edf2; border-radius: 14px; box-shadow: var(--soft-shadow); background: #fff; }
+  .pos-soft-ui.pos-app .sale-panel > * { min-width: 0; max-width: 100%; }
+  .pos-soft-ui.pos-app .sale-panel-title { border-bottom-color: #f0f2f6; }
+  .pos-soft-ui.pos-app .sale-table-wrap { width: 100%; min-width: 0; min-height: 140px; max-height: 340px; flex: 1 1 auto; padding-bottom: 0; overflow-x: auto; }
+  .pos-soft-ui.pos-app .empty-cart { min-height: 150px; }
+  .pos-soft-ui.pos-app .pos-empty { min-height: 180px; }
+  .pos-soft-ui.pos-app .sale-table th { font-size: 10px !important; background: #fafbfc; color: #8590a1 !important; }
+  .pos-soft-ui.pos-app .sale-table td { font-size: 12px !important; color: #536074 !important; }
+  .pos-soft-ui.pos-app .payment-methods > button { border-radius: 9px; border-color: #e8ecf2; box-shadow: none; }
+  .pos-soft-ui.pos-app .payment-methods > button.active { background: #f1eafa; border-color: #d9c8ef; color: #8055c9; }
+  .pos-soft-ui.pos-app .complete-sale { border-radius: 10px; box-shadow: 0 3px 9px rgb(5 150 105 / 12%); }
+  .pos-soft-ui.pos-app .sale-summary { border-color: #f0f2f6; }
+
+  /* Consistent phone/tablet shell without changing desktop sidebar behavior. */
+  @media (max-width: 1080px) {
+    .pos-soft-ui.pos-app .pos-screen { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .pos-soft-ui.pos-app .pos-products { grid-template-rows: auto auto auto; min-height: 0 !important; }
+    .pos-soft-ui.pos-app .sale-panel { min-height: 0 !important; }
+  }
+  @media (max-width: 760px) {
+    .app-shell.pos-soft-ui > .sidebar.medkit-sidebar { width: 74px !important; min-width: 74px !important; max-width: 74px !important; transform: none !important; }
+    .app-shell.pos-soft-ui .main-shell { margin-left: 74px !important; width: calc(100% - 74px) !important; max-width: calc(100% - 74px) !important; }
+    .app-shell.pos-soft-ui .sidebar nav h2,
+    .app-shell.pos-soft-ui .sidebar nav button > span:nth-child(2),
+    .app-shell.pos-soft-ui .sidebar-header-row > button:last-child,
+    .app-shell.pos-soft-ui .sidebar-header-row > button:first-child > div:nth-child(2) { display: none; }
+    .app-shell.pos-soft-ui .topbar:not(.pos-topbar) { height: auto !important; min-height: 64px; padding: 12px !important; flex-wrap: wrap; gap: 12px; }
+    .app-shell.pos-soft-ui .topbar:not(.pos-topbar) .topbar-right { width: 100%; justify-content: flex-end; }
+    .pos-soft-ui :is(.medkit-page-container, .products-page, .inventory-page, .sales-page, .customers-page, .purchases-page, .expenses-page, .reports-page, .identity-page, .recovery-content) { padding: 18px 14px; }
+    .pos-soft-ui .medkit-top-banner { padding: 16px; gap: 14px; }
+    .pos-soft-ui .medkit-banner-icon { width: 45px; height: 45px; border-radius: 11px; }
+    .pos-soft-ui .medkit-banner-icon > .icon { width: 26px; height: 26px; }
+    .pos-soft-ui .medkit-banner-titles h1 { font-size: 21px; }
+    .pos-soft-ui .medkit-banner-titles p { font-size: 12px; }
+    .pos-soft-ui .medkit-stat-card { padding: 16px; gap: 12px; }
+    .pos-soft-ui .medkit-stat-value { font-size: 23px; }
+    .pos-soft-ui .dashboard.dashboard-soft .stat-card > .round-icon { width: 39px; height: 39px; right: 12px; }
+    .pos-soft-ui .dashboard.dashboard-soft .stat-card > .round-icon .icon { width: 24px; height: 24px; }
+    .pos-soft-ui .dashboard.dashboard-soft .stat-card p { margin-right: 40px; }
+    .pos-soft-ui.pos-app .pos-screen { padding: 14px 12px; }
+    .pos-soft-ui.pos-app .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .pos-soft-ui.pos-app .pos-product-card { padding: 10px; min-height: 186px; }
+    .pos-soft-ui.pos-app .pos-catalog { max-height: 580px; }
+    .pos-soft-ui.pos-app .pos-product-picture { height: 76px; }
+    .pos-soft-ui.pos-app .sale-table { min-width: 440px; }
+    .pos-soft-ui.pos-app .payment-methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pos-soft-ui.pos-app .cash-fields { grid-template-columns: minmax(0, 1fr); }
+    .pos-soft-ui.pos-app .pos-sale-customer-row { flex-wrap: wrap; }
+    .pos-soft-ui.pos-app .pos-sale-customer-controls { min-width: 0; width: 100%; }
+    .pos-soft-ui.pos-app .pos-sale-customer-controls > * { min-width: 0; max-width: 100%; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pos-soft-ui :is(.medkit-stat-card, .sales-kpi, .inventory-stat, .customer-stat, .soft-panel) { animation: pos-soft-enter .28s ease backwards; }
+    .pos-soft-ui :is(.medkit-stat-card, .sales-kpi):nth-child(2) { animation-delay: .035s; }
+    .pos-soft-ui :is(.medkit-stat-card, .sales-kpi):nth-child(3) { animation-delay: .07s; }
+    .pos-soft-ui :is(.medkit-stat-card, .sales-kpi):nth-child(4) { animation-delay: .105s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pos-soft-ui :is(.card, .medkit-card, .medkit-stat-card, .soft-panel, .pos-product-card, button, input, textarea) { animation: none !important; transition: none !important; }
+    .pos-soft-ui .medkit-stat-card:hover,
+    .pos-soft-ui.pos-app .pos-product-card:hover { transform: none; }
+  }
+  .pos-soft-menu { background: #fff; border: 1px solid #e8ecf2; border-radius: 12px; box-shadow: 0 14px 35px -12px rgb(16 24 40 / 22%); }
+  .pos-soft-menu .icon { width: 19px; height: 19px; }
+}
+@keyframes pos-soft-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
