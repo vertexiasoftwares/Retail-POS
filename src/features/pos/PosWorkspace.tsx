@@ -1,4 +1,5 @@
 import { useAuth } from '../../app/auth/useAuth'
+import { useRetailData } from '../../app/data/useRetailData'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { motion } from 'framer-motion'
 import { CustomSelect } from '../../shared/ui/CustomSelect'
@@ -523,17 +524,31 @@ export function PosWorkspace({
   onClear: () => void
   onOpenShift: () => void
 }) {
+  const { products: retailProducts } = useRetailData()
+  const imageById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const rp of retailProducts) {
+      if (rp.imageDataUrl) map.set(rp.id, rp.imageDataUrl)
+    }
+    return map
+  }, [retailProducts])
+
   const [category, setCategory] = useState('All')
   const [selectedProductIndex, setSelectedProductIndex] = useState(-1)
   const products = useMemo(
     () =>
-      (pos.data?.products ?? []).filter(
-        product =>
-          (category === 'All' || product.category === category) &&
-          (!search.trim() ||
-            `${product.name} ${product.sku} ${product.barcode ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
-      ),
-    [pos.data, category, search]
+      (pos.data?.products ?? [])
+        .filter(
+          product =>
+            (category === 'All' || product.category === category) &&
+            (!search.trim() ||
+              `${product.name} ${product.sku} ${product.barcode ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+        )
+        .map(product => ({
+          ...product,
+          imageDataUrl: product.imageDataUrl ?? imageById.get(product.id) ?? null,
+        })),
+    [pos.data, category, search, imageById]
   )
 
   useEffect(() => {
