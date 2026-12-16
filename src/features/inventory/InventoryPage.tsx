@@ -84,14 +84,44 @@ function InventoryTable({
   onNavigate?: (page: string) => void
 }) {
   const [actionMenuId, setActionMenuId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [brandFilter, setBrandFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all')
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   useEscapeKey(() => setActionMenuId(null), Boolean(actionMenuId))
 
-  const pageCount = Math.max(1, Math.ceil(products.length / pageSize))
+  const categories = useMemo(
+    () => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(),
+    [products]
+  )
+  const brands = useMemo(
+    () => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(),
+    [products]
+  )
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return products.filter(p => {
+      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false
+      if (brandFilter !== 'all' && p.brand !== brandFilter) return false
+      if (statusFilter === 'out_of_stock' && p.stock > 0) return false
+      if (statusFilter === 'low_stock' && !(p.stock > 0 && p.stock <= p.minimumStock)) return false
+      if (statusFilter === 'in_stock' && p.stock <= p.minimumStock) return false
+      if (q) {
+        const hay = `${p.name} ${p.sku} ${p.barcode} ${p.category} ${p.brand}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [products, search, categoryFilter, brandFilter, statusFilter])
+
+  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize))
   const safePage = Math.min(page, pageCount)
   const startIdx = (safePage - 1) * pageSize
-  const pagedProducts = products.slice(startIdx, startIdx + pageSize)
+  const pagedProducts = filteredProducts.slice(startIdx, startIdx + pageSize)
 
   return (
     <section className="card inventory-table-card">
@@ -147,17 +177,76 @@ function InventoryTable({
       <div className="inventory-filters">
         <label>
           <Icon name="search" size={17} />
-          <input aria-label="Search inventory" placeholder="Search by product name, barcode, SKU..." />
+          <input
+            aria-label="Search inventory"
+            placeholder="Search by product name, barcode, SKU..."
+            value={search}
+            onChange={e => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+          />
         </label>
-        {['All Categories', 'All Brands', 'All Suppliers'].map(item => (
-          <button key={item}>
-            {item}
-            <Icon name="chevron" size={14} />
-          </button>
-        ))}
-        <button type="button" className="filter-button">
+        <select
+          aria-label="Filter by category"
+          value={categoryFilter}
+          onChange={e => {
+            setCategoryFilter(e.target.value)
+            setPage(1)
+          }}
+          style={{ height: 34, borderRadius: 6, border: '1px solid #dbe5f0', padding: '0 28px 0 10px', fontSize: 12, color: '#46617f', background: '#fff' }}
+        >
+          <option value="all">All Categories</option>
+          {categories.map(c => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by brand"
+          value={brandFilter}
+          onChange={e => {
+            setBrandFilter(e.target.value)
+            setPage(1)
+          }}
+          style={{ height: 34, borderRadius: 6, border: '1px solid #dbe5f0', padding: '0 28px 0 10px', fontSize: 12, color: '#46617f', background: '#fff' }}
+        >
+          <option value="all">All Brands</option>
+          {brands.map(b => (
+            <option key={b} value={b}>{b}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by stock status"
+          value={statusFilter}
+          onChange={e => {
+            setStatusFilter(e.target.value as typeof statusFilter)
+            setPage(1)
+          }}
+          style={{ height: 34, borderRadius: 6, border: '1px solid #dbe5f0', padding: '0 28px 0 10px', fontSize: 12, color: '#46617f', background: '#fff' }}
+        >
+          <option value="all">All Status</option>
+          <option value="in_stock">In Stock</option>
+          <option value="low_stock">Low Stock</option>
+          <option value="out_of_stock">Out of Stock</option>
+        </select>
+        <button
+          type="button"
+          className="filter-button"
+          onClick={() => {
+            if (search || categoryFilter !== 'all' || brandFilter !== 'all' || statusFilter !== 'all') {
+              setSearch('')
+              setCategoryFilter('all')
+              setBrandFilter('all')
+              setStatusFilter('all')
+              setPage(1)
+            } else {
+              setShowMoreFilters(prev => !prev)
+            }
+          }}
+          title={showMoreFilters ? 'Hide filters' : 'Reset / toggle filters'}
+        >
           <Icon name="menu" size={14} />
-          <span>Filters</span>
+          <span>{search || categoryFilter !== 'all' || brandFilter !== 'all' || statusFilter !== 'all' ? 'Reset' : 'Filters'}</span>
         </button>
       </div>
       <div className="inventory-table-scroll">
@@ -274,7 +363,7 @@ function InventoryTable({
       </div>
       <div className="catalog-pagination inventory-pagination">
         <span>
-          Showing {products.length ? startIdx + 1 : 0} to {Math.min(startIdx + pagedProducts.length, products.length)} of {products.length} products
+          Showing {filteredProducts.length ? startIdx + 1 : 0} to {Math.min(startIdx + pagedProducts.length, filteredProducts.length)} of {filteredProducts.length} products
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -304,7 +393,6 @@ function InventoryTable({
               setPageSize(Number(e.target.value))
               setPage(1)
             }}
-            style={{ height: 32, padding: '0 8px', borderRadius: 7, border: '1px solid #dbe5f0', fontSize: 12, color: '#334155', background: '#fff' }}
           >
             <option value={10}>10 / page</option>
             <option value={20}>20 / page</option>
@@ -438,7 +526,6 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
                 setPageSize(Number(e.target.value))
                 setPage(1)
               }}
-              style={{ height: 32, padding: '0 8px', borderRadius: 7, border: '1px solid #dbe5f0', fontSize: 12, color: '#334155', background: '#fff' }}
             >
               <option value={10}>10 / page</option>
               <option value={20}>20 / page</option>

@@ -548,6 +548,7 @@ export class CloudRemoteSessionManager {
             minimumStockMilli: Number(p.low_stock_milli ?? 0),
             stockMilli: Number(p.quantity_milli ?? 0),
             status: p.is_active === false ? 'inactive' : 'active',
+            imageDataUrl: p.imageDataUrl ?? p.image_data_url ?? null,
             createdAt: p.created_at || new Date().toISOString(),
             updatedAt: p.updated_at || new Date().toISOString(),
           })),
@@ -696,6 +697,7 @@ export class CloudRemoteSessionManager {
             lowStockMilli: input.minimumStockMilli,
             openingStockMilli: input.openingStockMilli,
             isActive: input.status !== 'inactive',
+            imageDataUrl: input.imageDataUrl ?? null,
           }),
         })
       }
@@ -736,6 +738,7 @@ export class CloudRemoteSessionManager {
           mrpPaisa: Number(p.mrp_paisa ?? p.mrpPaisa ?? p.selling_price_paisa ?? p.sellingPricePaisa ?? 0),
           stockMilli: Number(p.quantity_milli ?? p.stockMilli ?? 0),
           minimumStockMilli: Number(p.low_stock_milli ?? p.minimum_stock_milli ?? p.minimumStockMilli ?? 0),
+          imageDataUrl: p.imageDataUrl ?? p.image_data_url ?? null,
         }))
         return {
           branchId,

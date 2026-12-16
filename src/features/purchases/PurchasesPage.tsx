@@ -92,11 +92,19 @@ function PurchasesTable({
       )
   )
 
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+
   const copyInvoiceNumber = (num: string) => {
     navigator.clipboard?.writeText(num)
     setCopiedInvoice(num)
     setTimeout(() => setCopiedInvoice(null), 2000)
   }
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const safePage = Math.min(page, pageCount)
+  const startIdx = (safePage - 1) * pageSize
+  const pagedPurchases = filtered.slice(startIdx, startIdx + pageSize)
 
   return (
     <section className="card purchases-table-card">
@@ -227,7 +235,7 @@ function PurchasesTable({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((purchase, index) => (
+            {pagedPurchases.map((purchase, index) => (
               <tr key={purchase.id}>
                 <td>
                   <input type="checkbox" aria-label={`Select ${purchase.purchaseNumber}`} />
@@ -302,15 +310,41 @@ function PurchasesTable({
       </div>
       <div className="purchase-pagination">
         <span>
-          Showing {filtered.length ? 1 : 0} to {filtered.length} of {filtered.length} entries
+          Showing {filtered.length ? startIdx + 1 : 0} to {Math.min(startIdx + pagedPurchases.length, filtered.length)} of {filtered.length} entries
         </span>
-        <div>
-          <button>‹</button>
-          <button className="active">1</button>
-          <button>›</button>
-          <button className="page-size">
-            10 / page <Icon name="chevron" size={13} />
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
+              ‹
+            </button>
+            {Array.from({ length: pageCount }, (_, i) => i + 1)
+              .slice(Math.max(0, safePage - 3), Math.max(5, safePage + 2))
+              .map(num => (
+                <button
+                  key={num}
+                  type="button"
+                  className={safePage === num ? 'active' : ''}
+                  onClick={() => setPage(num)}
+                >
+                  {num}
+                </button>
+              ))}
+            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))} aria-label="Next page">
+              ›
+            </button>
+          </div>
+          <select
+            aria-label="Purchases per page"
+            value={pageSize}
+            onChange={e => {
+              setPageSize(Number(e.target.value))
+              setPage(1)
+            }}
+          >
+            <option value={10}>10 / page</option>
+            <option value={20}>20 / page</option>
+            <option value={50}>50 / page</option>
+          </select>
         </div>
       </div>
     </section>
