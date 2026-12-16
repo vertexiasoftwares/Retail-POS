@@ -433,40 +433,46 @@
 }
 .pos-product-card.keyboard-selected {
   position: relative;
-  border: 2.5px solid #5e0cf3 !important;
-  background: #faf5ff !important;
-  box-shadow: 0 0 0 4px rgba(94, 12, 243, 0.22), 0 8px 20px rgba(94, 12, 243, 0.16) !important;
-  transform: translateY(-2px);
+  border: 2px solid #7c3aed !important;
+  background: #fcfaff !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14) !important;
 }
 .pos-kbd-badge {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  background: #5e0cf3;
+  top: 7px;
+  right: 7px;
+  background: rgba(94, 12, 243, 0.9);
   color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  letter-spacing: 0.02em;
-  box-shadow: 0 2px 6px rgba(94, 12, 243, 0.3);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  line-height: 1.2;
   pointer-events: none;
 }
 .sale-table tbody tr.cart-row-selected {
   background: #f5f0ff !important;
-  box-shadow: inset 3px 0 0 #5e0cf3;
+  box-shadow: inset 3px 0 0 #7c3aed;
 }
 .sale-table tbody tr.cart-row-selected td:first-child {
   color: #5e0cf3;
   font-weight: 800;
 }
+.pos-search:focus-within {
+  border-color: #7c3aed !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12) !important;
+}
+.pos-search input:focus,
+.pos-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
 .pos-app button:focus-visible,
 .pos-app input:focus-visible,
 .pos-app select:focus-visible,
 .pos-product-card:focus-visible {
-  outline: 2.5px solid #5e0cf3 !important;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(94, 12, 243, 0.18) !important;
+  outline: 2px solid rgba(124, 58, 237, 0.65);
+  outline-offset: 1px;
 }
 .sale-panel-title .sale-clear-btn:hover {
   background: #b91c1c !important;
