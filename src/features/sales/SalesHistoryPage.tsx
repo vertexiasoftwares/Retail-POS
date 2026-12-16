@@ -180,6 +180,8 @@ export default function SalesHistoryPage(props: PageProps) {
   const controller = useSales()
   const { data } = controller
   const [pageSizeSelect, setPageSizeSelect] = useState(10)
+  const [actionMenu, setActionMenu] = useState<{ id: string; top: number; right: number } | null>(null)
+  useEscapeKey(() => setActionMenu(null), Boolean(actionMenu))
 
   const handleDateChange = (range: {
     preset: 'today' | 'yesterday' | 'week' | 'month' | 'last_month' | 'custom'
@@ -436,8 +438,7 @@ export default function SalesHistoryPage(props: PageProps) {
                     <td className="text-xs text-slate-600 whitespace-nowrap">{dateTime(sale.completedAt)}</td>
                     <td className="font-semibold text-slate-800">{sale.customerName === 'Walk-in Customer' ? '—' : sale.customerName}</td>
                     <td className="text-xs text-slate-600 max-w-[260px]">
-                      <span className="font-semibold text-slate-700">{sale.itemCount} item(s):</span>{' '}
-                      <span className="text-slate-500">{sale.itemNames || '—'}</span>
+                      <span className="text-slate-700">{sale.itemNames || '—'}</span>
                     </td>
                     <td className="text-xs text-slate-600">{sale.cashierName}</td>
                     <td style={{ textAlign: 'right' }}>
@@ -466,31 +467,71 @@ export default function SalesHistoryPage(props: PageProps) {
                         {statusLabel(sale.status)}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={controller.busy}
-                          onClick={() => void controller.openDetail(sale.id)}
-                          className="medkit-btn-secondary py-1 px-2.5 text-xs"
+                    <td style={{ textAlign: 'center', position: 'relative' }} onClick={e => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        disabled={controller.busy}
+                        onClick={e => {
+                          const rect = e.currentTarget.getBoundingClientRect()
+                          setActionMenu(prev =>
+                            prev?.id === sale.id
+                              ? null
+                              : {
+                                  id: sale.id,
+                                  top: Math.min(rect.bottom + 6, window.innerHeight - 160),
+                                  right: Math.max(12, window.innerWidth - rect.right),
+                                }
+                          )
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                        aria-label={`Actions for ${sale.invoiceNumber}`}
+                        title="Bill actions"
+                      >
+                        <Icon name="moreHorizontal" size={18} />
+                      </button>
+                      {actionMenu?.id === sale.id && (
+                        <div
+                          style={{ position: 'fixed', top: actionMenu.top, right: actionMenu.right, zIndex: 9999 }}
+                          className="w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 text-left text-xs"
+                          onClick={e => e.stopPropagation()}
                         >
-                          View / Print
-                        </button>
-                        {can('sales.return') && sale.status !== 'returned' && sale.status !== 'voided' && (
                           <button
                             type="button"
                             onClick={() => {
-                              try {
-                                sessionStorage.setItem('vertexia_return_bill', sale.invoiceNumber)
-                              } catch {}
-                              props.onNavigate('Returns')
+                              setActionMenu(null)
+                              void controller.openDetail(sale.id)
                             }}
-                            className="medkit-btn-outline py-1 px-2.5 text-xs"
+                            className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
                           >
-                            Return
+                            <Icon name="history" size={14} /> View Bill History
                           </button>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionMenu(null)
+                              void controller.openDetail(sale.id)
+                            }}
+                            className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
+                          >
+                            <Icon name="receipt" size={14} /> Print / Reprint Bill
+                          </button>
+                          {can('sales.return') && sale.status !== 'returned' && sale.status !== 'voided' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionMenu(null)
+                                try {
+                                  sessionStorage.setItem('vertexia_return_bill', sale.invoiceNumber)
+                                } catch {}
+                                props.onNavigate('Returns')
+                              }}
+                              className="w-full px-3 py-2 text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-medium"
+                            >
+                              <Icon name="returnOrder" size={14} /> Return Items
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -542,7 +583,7 @@ export default function SalesHistoryPage(props: PageProps) {
                 className="medkit-select py-1 text-xs"
               >
                 <option value={10}>10 / page</option>
-                <option value={25}>25 / page</option>
+                <option value={20}>20 / page</option>
                 <option value={50}>50 / page</option>
               </select>
             </div>

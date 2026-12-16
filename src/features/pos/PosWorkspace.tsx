@@ -77,7 +77,7 @@ function Catalog({
                 <span className="pos-kbd-badge">Enter ↵</span>
               )}
               <div className="pos-product-picture">
-                <PosProductVisual kind={product.kind} category={product.category} name={product.name} />
+                <PosProductVisual kind={product.kind} category={product.category} name={product.name} imageUrl={product.imageDataUrl} size={56} />
               </div>
               <h3>{product.name}</h3>
               <strong>{money(product.sellingPricePaisa)}</strong>
@@ -275,7 +275,7 @@ function SalePanel({
                 <td>{index + 1}.</td>
                 <td>
                   <div className="sale-product">
-                    <PosProductVisual kind={row.kind} category={row.category} name={row.name} />
+                    <PosProductVisual kind={row.kind} category={row.category} name={row.name} imageUrl={row.imageDataUrl} size={34} />
                     <span>
                       <strong>{row.name}</strong>
                       <small>{row.barcode ? `Barcode: ${row.barcode}` : `SKU: ${row.sku}`}</small>

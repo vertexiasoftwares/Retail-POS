@@ -84,7 +84,14 @@ function InventoryTable({
   onNavigate?: (page: string) => void
 }) {
   const [actionMenuId, setActionMenuId] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
   useEscapeKey(() => setActionMenuId(null), Boolean(actionMenuId))
+
+  const pageCount = Math.max(1, Math.ceil(products.length / pageSize))
+  const safePage = Math.min(page, pageCount)
+  const startIdx = (safePage - 1) * pageSize
+  const pagedProducts = products.slice(startIdx, startIdx + pageSize)
 
   return (
     <section className="card inventory-table-card">
@@ -172,7 +179,7 @@ function InventoryTable({
             </tr>
           </thead>
           <tbody>
-            {products.map((product, index) => {
+            {pagedProducts.map((product, index) => {
               const low = product.stock <= product.minimumStock
               return (
                 <tr key={product.id}>
@@ -267,12 +274,42 @@ function InventoryTable({
       </div>
       <div className="catalog-pagination inventory-pagination">
         <span>
-          Showing {products.length ? 1 : 0} to {products.length} of {products.length} products
+          Showing {products.length ? startIdx + 1 : 0} to {Math.min(startIdx + pagedProducts.length, products.length)} of {products.length} products
         </span>
-        <div>
-          <button>‹</button>
-          <button className="active">1</button>
-          <button>›</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
+              ‹
+            </button>
+            {Array.from({ length: pageCount }, (_, i) => i + 1)
+              .slice(Math.max(0, safePage - 3), Math.max(5, safePage + 2))
+              .map(num => (
+                <button
+                  key={num}
+                  type="button"
+                  className={safePage === num ? 'active' : ''}
+                  onClick={() => setPage(num)}
+                >
+                  {num}
+                </button>
+              ))}
+            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))} aria-label="Next page">
+              ›
+            </button>
+          </div>
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={e => {
+              setPageSize(Number(e.target.value))
+              setPage(1)
+            }}
+            style={{ height: 32, padding: '0 8px', borderRadius: 7, border: '1px solid #dbe5f0', fontSize: 12, color: '#334155', background: '#fff' }}
+          >
+            <option value={10}>10 / page</option>
+            <option value={20}>20 / page</option>
+            <option value={50}>50 / page</option>
+          </select>
         </div>
       </div>
     </section>
@@ -281,7 +318,7 @@ function InventoryTable({
 
 function StockMovementTable({ movements }: { movements: InventoryMovementRecord[] }) {
   const [page, setPage] = useState(1)
-  const pageSize = 15
+  const [pageSize, setPageSize] = useState(10)
   const pageCount = Math.max(1, Math.ceil(movements.length / pageSize))
   const safePage = Math.min(page, pageCount)
   const pagedMovements = movements.slice((safePage - 1) * pageSize, safePage * pageSize)
@@ -373,25 +410,40 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
           <span>
             Showing {startIdx + 1} to {Math.min(startIdx + pagedMovements.length, movements.length)} of {movements.length} movements
           </span>
-          <div>
-            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
-              ‹
-            </button>
-            {Array.from({ length: pageCount }, (_, i) => i + 1)
-              .slice(Math.max(0, safePage - 3), Math.max(5, safePage + 2))
-              .map(num => (
-                <button
-                  key={num}
-                  type="button"
-                  className={safePage === num ? 'active' : ''}
-                  onClick={() => setPage(num)}
-                >
-                  {num}
-                </button>
-              ))}
-            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))} aria-label="Next page">
-              ›
-            </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
+                ‹
+              </button>
+              {Array.from({ length: pageCount }, (_, i) => i + 1)
+                .slice(Math.max(0, safePage - 3), Math.max(5, safePage + 2))
+                .map(num => (
+                  <button
+                    key={num}
+                    type="button"
+                    className={safePage === num ? 'active' : ''}
+                    onClick={() => setPage(num)}
+                  >
+                    {num}
+                  </button>
+                ))}
+              <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))} aria-label="Next page">
+                ›
+              </button>
+            </div>
+            <select
+              aria-label="Movements per page"
+              value={pageSize}
+              onChange={e => {
+                setPageSize(Number(e.target.value))
+                setPage(1)
+              }}
+              style={{ height: 32, padding: '0 8px', borderRadius: 7, border: '1px solid #dbe5f0', fontSize: 12, color: '#334155', background: '#fff' }}
+            >
+              <option value={10}>10 / page</option>
+              <option value={20}>20 / page</option>
+              <option value={50}>50 / page</option>
+            </select>
           </div>
         </div>
       )}

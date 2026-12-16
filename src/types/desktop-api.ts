@@ -94,6 +94,7 @@ export type PosProduct = {
   sellingPricePaisa: number
   quantityMilli: number
   minimumStockMilli: number
+  imageDataUrl?: string | null
 }
 
 export type PosCustomer = {

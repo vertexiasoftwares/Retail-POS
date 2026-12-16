@@ -59,9 +59,17 @@ function ProductsToolbar({
             key={name}
             className={controller.category === name ? 'active' : ''}
             onClick={() => controller.setCategory(name)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
           >
-            <strong>{name === 'all' ? 'All Products' : name}</strong>
-            {name === 'all' && <small>◊ &nbsp;{controller.total}</small>}
+            {name === 'all' ? (
+              <Icon name="box" size={18} />
+            ) : (
+              <PosProductVisual category={name} name={name} size={22} />
+            )}
+            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+              <strong>{name === 'all' ? 'All Products' : name}</strong>
+              {name === 'all' && <small>◊ &nbsp;{controller.total}</small>}
+            </span>
           </button>
         ))}
       </div>
@@ -400,8 +408,8 @@ function Pagination({ controller }: { controller: ProductsController }) {
           value={controller.pageSize}
           onChange={event => controller.setPageSize(Number(event.target.value))}
         >
-          <option value="12">12 / page</option>
-          <option value="25">25 / page</option>
+          <option value="10">10 / page</option>
+          <option value="20">20 / page</option>
           <option value="50">50 / page</option>
         </select>
         <button disabled={controller.page <= 1} onClick={() => controller.setPage(controller.page - 1)}>

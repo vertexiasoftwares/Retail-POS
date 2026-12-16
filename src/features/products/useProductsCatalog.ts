@@ -4,7 +4,7 @@ import type { ProductCatalogResult,ProductSaveInput } from '../../types/desktop-
 import type { ProductDraft,ProductRecord } from './products.types'
 import { notifyRetailDataChanged } from '../../services/retail-events'
 
-const emptyResult:ProductCatalogResult={ products:[],total:0,page:1,pageSize:12,pageCount:1,categories:[],brands:[] }
+const emptyResult:ProductCatalogResult={ products:[],total:0,page:1,pageSize:10,pageCount:1,categories:[],brands:[] }
 const toRecord=(product:ProductCatalogResult['products'][number]):ProductRecord => ({ id:product.id,kind:product.kind,name:product.name,barcode:product.barcode,sku:product.sku,category:product.category,subcategory:product.subcategory,brand:product.brand,unit:product.unit,purchasePriceRupees:product.purchasePricePaisa/100,sellingPriceRupees:product.sellingPricePaisa/100,mrpRupees:product.mrpPaisa/100,minimumStock:product.minimumStockMilli/1000,stock:product.stockMilli/1000,status:product.status,imageDataUrl:product.imageDataUrl,createdAt:product.createdAt,updatedAt:product.updatedAt })
 
 export function useProductsCatalog() {
@@ -16,7 +16,7 @@ export function useProductsCatalog() {
   const [brand,setBrand]=useState('all')
   const [status,setStatus]=useState<'all'|'active'|'inactive'|'low_stock'|'out_of_stock'>('all')
   const [page,setPage]=useState(1)
-  const [pageSize,setPageSize]=useState(12)
+  const [pageSize,setPageSize]=useState(10)
   const [loading,setLoading]=useState(true)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
