@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Icon, type IconName } from '../../shared/ui/Icon'
 import { ProductThumb } from '../../shared/ui/ProductThumb'
 import { PageShell, type PageProps } from '../../shared/layout/PageShell'
-import type { DashboardChartPeriod, DashboardChartPoint, DashboardDateRange, DashboardSnapshot } from '../../types/desktop-api'
+import type { DashboardChartPeriod, DashboardChartPoint, DashboardSnapshot } from '../../types/desktop-api'
 import { useDashboardData } from './useDashboardData'
 
 const money = (paisa: number) => `Rs ${(paisa / 100).toLocaleString('en-PK',{ maximumFractionDigits:0 })}`
@@ -49,6 +49,7 @@ function buildSmoothDashboardLine(pts: Array<{ x: number; y: number }>): string 
 }
 
 function SalesChart({ data,period,onPeriod }: { data:DashboardSnapshot; period:DashboardChartPeriod; onPeriod:(period:DashboardChartPeriod)=>void }) {
+  const reducedMotion = useReducedMotion()
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const maximum = Math.max(...data.chart.map(point => point.valuePaisa),1)
   const ceiling = Math.max(100_000,Math.ceil(maximum / 500_000) * 500_000)
@@ -77,7 +78,7 @@ function SalesChart({ data,period,onPeriod }: { data:DashboardSnapshot; period:D
         <svg viewBox="0 0 550 226" role="img" aria-label={`Sales overview with ${data.chart.length} data points`} onMouseLeave={() => setHoveredIdx(null)}>
           <defs>
             <linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#5E0CF3" stopOpacity=".28" />
+              <stop offset="0%" stopColor="#5E0CF3" stopOpacity=".13" />
               <stop offset="100%" stopColor="#5E0CF3" stopOpacity=".01" />
             </linearGradient>
           </defs>
@@ -106,7 +107,7 @@ function SalesChart({ data,period,onPeriod }: { data:DashboardSnapshot; period:D
           ) : (
             <>
               <path d={`${line} V190 H44 Z`} fill="url(#chart-fill)" />
-              <path d={line} fill="none" stroke="#5E0CF3" strokeWidth="2.6" strokeLinecap="round" />
+              <motion.path key={period} d={line} fill="none" stroke="#5E0CF3" strokeWidth="2.6" strokeLinecap="round" initial={{ pathLength: reducedMotion ? 1 : 0 }} animate={{ pathLength: 1 }} transition={{ duration: reducedMotion ? 0 : .7, ease: 'easeInOut' }} />
             </>
           )}
           {activePoint && <line x1={activePoint.x} x2={activePoint.x} y1="14" y2="190" stroke="#7c3aed" strokeWidth="1.2" strokeDasharray="3 3" />}
@@ -151,11 +152,11 @@ function ProductTables({ data,onNavigate }: { data:DashboardSnapshot; onNavigate
 }
 
 function RecentSales({ data,onNavigate }: { data:DashboardSnapshot; onNavigate:(page:string)=>void }) {
-  return <section className="card table-card recent-sales"><CardHeading icon="receipt" title="Recent Sales" actionLabel="View All" onAction={() => onNavigate('Sales')} /><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Payment</th></tr></thead><tbody>{data.recentSales.map(sale => <tr key={sale.id}><td>{sale.invoiceNumber}</td><td>{sale.customerName}</td><td className="amount"><b>{money(sale.totalPaisa)}</b></td><td><span className={`payment ${sale.paymentMethod.toLowerCase()}`}>{sale.paymentMethod}</span></td></tr>)}</tbody></table></div></section>
+  return <section className="card table-card recent-sales"><CardHeading icon="receipt" title="Recent Sales" actionLabel="View All" onAction={() => onNavigate('Sales')} /><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Payment</th></tr></thead><tbody>{data.recentSales.map(sale => <tr key={sale.id}><td>{sale.invoiceNumber}</td><td>{sale.customerName}</td><td className="amount"><b>{money(sale.totalPaisa)}</b></td><td><span className={`payment ${sale.paymentMethod.toLowerCase()}`}>{sale.paymentMethod}</span></td></tr>)}</tbody></table>{!data.recentSales.length && <div className="dashboard-empty">No recent sales in this period.</div>}</div></section>
 }
 
 function RecentActivity({ data,onNavigate }: { data:DashboardSnapshot; onNavigate:(page:string)=>void }) {
-  return <section className="card recent-activity"><CardHeading icon="clock" title="Recent Activity" actionLabel="View All" onAction={() => onNavigate('Reports')} /><div className="activity-list">{data.recentActivity.map(activity => { const color=toneForActivity(activity.type); return <div className="activity-row" key={activity.id}><span className={`activity-dot ${color}`} /><time>{new Date(activity.occurredAt).toLocaleTimeString('en-PK',{ hour:'2-digit',minute:'2-digit' })}</time><span className={`activity-badge ${color}`}>{activity.type}</span><span className="activity-detail">{activity.description}</span><span className="activity-ref">{activity.reference}</span><Icon name={iconForActivity(activity.type)} size={12} /></div> })}</div></section>
+  return <section className="card recent-activity"><CardHeading icon="clock" title="Recent Activity" actionLabel="View All" onAction={() => onNavigate('Reports')} /><div className="activity-list">{data.recentActivity.map(activity => { const color=toneForActivity(activity.type); return <div className="activity-row" key={activity.id}><span className={`activity-dot ${color}`} /><time>{new Date(activity.occurredAt).toLocaleTimeString('en-PK',{ hour:'2-digit',minute:'2-digit' })}</time><span className={`activity-badge ${color}`}>{activity.type}</span><span className="activity-detail">{activity.description}</span><span className="activity-ref">{activity.reference}</span><Icon name={iconForActivity(activity.type)} size={12} /></div> })}{!data.recentActivity.length && <div className="dashboard-empty">Your latest store activity will appear here.</div>}</div></section>
 }
 
 function StoreIllustration() {
@@ -166,7 +167,7 @@ function GrowthCard({ onNavigate }: { onNavigate:(page:string)=>void }) {
   return <section className="growth-card"><div><h2>Grow Your Business</h2><p>Manage your store efficiently with<br />Vertexia Retail POS</p><div className="benefits">{['Better Stock Control','Track Sales & Profit','Manage Customers','Multi-Store Support'].map(item => <span key={item}><Icon name="check" size={14} />{item}</span>)}</div><button className="reports-button" onClick={() => onNavigate('Reports')}>Explore Reports <Icon name="arrow" size={14} /></button></div><StoreIllustration /></section>
 }
 
-import { CustomSelect } from '../../shared/ui/CustomSelect'
+import { DateRangeFilter, type DateRange } from '../../shared/ui/DateRangeFilter'
 import { TopNavHeader } from '../../shared/layout/TopNavHeader'
 import { ShimmerLoading } from '../../shared/ui/ShimmerLoading'
 
@@ -180,14 +181,44 @@ function DashboardHeader({ onNavigate }: { onNavigate?: (page: string) => void }
   )
 }
 
-function DashboardScreen({ data,dateRange,onDateRange,chartPeriod,onChartPeriod,onNavigate }: { data:DashboardSnapshot; dateRange:DashboardDateRange; onDateRange:(range:DashboardDateRange)=>void; chartPeriod:DashboardChartPeriod; onChartPeriod:(period:DashboardChartPeriod)=>void; onNavigate:(page:string)=>void }) {
+function DashboardScreen({ data,onDateRangeChange,chartPeriod,onChartPeriod,onNavigate }: { data:DashboardSnapshot; onDateRangeChange:(range:DateRange)=>void; chartPeriod:DashboardChartPeriod; onChartPeriod:(period:DashboardChartPeriod)=>void; onNavigate:(page:string)=>void }) {
   const [now,setNow] = useState(() => new Date())
+  const reducedMotion = useReducedMotion()
+  const greeting = now.getHours() < 12 ? 'Good Morning' : now.getHours() < 17 ? 'Good Afternoon' : 'Good Evening'
   useEffect(() => { const timer=window.setInterval(() => setNow(new Date()),30_000);return () => window.clearInterval(timer) },[])
-  return <motion.main className="dashboard" initial={{opacity:0}} animate={{opacity:1}} transition={{duration:.2}}><div className="welcome-row"><div><h1>Good Morning, {data.userName.split(' ')[0]} <span className="wave">👋</span></h1><p>Here's what's happening in your store today.</p></div><div className="date-controls"><span className="date"><Icon name="calendar" size={19} />{now.toLocaleDateString('en-PK',{ weekday:'long',day:'numeric',month:'long',year:'numeric' })}</span><span className="time"><Icon name="clock" size={17} />{now.toLocaleTimeString('en-PK',{ hour:'2-digit',minute:'2-digit' })}</span><CustomSelect icon="calendar" ariaLabel="Dashboard date range" value={dateRange} onChange={val => onDateRange(val as DashboardDateRange)} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'this_week', label: 'This Week' }]} minWidth={145} align="right" /></div></div><StatCards data={data} onNavigate={onNavigate} /><div className="overview-grid"><SalesChart data={data} period={chartPeriod} onPeriod={onChartPeriod} /><QuickActions onNavigate={onNavigate} /><MoneyOverview data={data} onNavigate={onNavigate} /></div><div className="tables-grid"><ProductTables data={data} onNavigate={onNavigate} /><RecentSales data={data} onNavigate={onNavigate} /></div><div className="bottom-grid"><RecentActivity data={data} onNavigate={onNavigate} /><GrowthCard onNavigate={onNavigate} /></div></motion.main>
+  return (
+    <motion.main className="dashboard dashboard-soft" initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .3 }}>
+      <div className="welcome-row">
+        <div>
+          <h1>{greeting}, {data.userName.split(' ')[0]} <span className="wave">👋</span></h1>
+          <p>Here's what's happening in your store today.</p>
+        </div>
+        <div className="date-controls">
+          <span className="date"><Icon name="calendar" size={17} />{now.toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span className="time"><Icon name="clock" size={16} />{now.toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' })}</span>
+          <DateRangeFilter onChange={onDateRangeChange} />
+        </div>
+      </div>
+      <StatCards data={data} onNavigate={onNavigate} />
+      <div className="overview-grid">
+        <SalesChart data={data} period={chartPeriod} onPeriod={onChartPeriod} />
+        <QuickActions onNavigate={onNavigate} />
+        <MoneyOverview data={data} onNavigate={onNavigate} />
+      </div>
+      <div className="tables-grid">
+        <ProductTables data={data} onNavigate={onNavigate} />
+        <RecentSales data={data} onNavigate={onNavigate} />
+      </div>
+      <div className="bottom-grid">
+        <RecentActivity data={data} onNavigate={onNavigate} />
+        <GrowthCard onNavigate={onNavigate} />
+      </div>
+    </motion.main>
+  )
 }
 
 export default function DashboardPage(props: PageProps) {
   const dashboard = useDashboardData()
   const header = () => <DashboardHeader onNavigate={props.onNavigate} />
-  return <PageShell {...props} activePage="Dashboard" header={header}>{dashboard.loading && !dashboard.snapshot ? <ShimmerLoading fullScreen={false} title="Vertexia Retail POS" subtitle="Loading store dashboard & verified figures…" /> : dashboard.error || !dashboard.snapshot ? <main className="dashboard dashboard-state"><section className="card error"><Icon name="warning" size={28} /><h1>Dashboard unavailable</h1><p>{dashboard.error}</p><button onClick={() => void dashboard.refresh()}>Retry</button></section></main> : <DashboardScreen data={dashboard.snapshot} dateRange={dashboard.dateRange} onDateRange={dashboard.setDateRange} chartPeriod={dashboard.chartPeriod} onChartPeriod={dashboard.setChartPeriod} onNavigate={props.onNavigate} />}</PageShell>
+  return <PageShell {...props} activePage="Dashboard" header={header}>{dashboard.loading && !dashboard.snapshot ? <ShimmerLoading fullScreen={false} title="Vertexia Retail POS" subtitle="Loading store dashboard & verified figures…" /> : dashboard.error || !dashboard.snapshot ? <main className="dashboard dashboard-state"><section className="card error"><Icon name="warning" size={28} /><h1>Dashboard unavailable</h1><p>{dashboard.error}</p><button onClick={() => void dashboard.refresh()}>Retry</button></section></main> : <DashboardScreen data={dashboard.snapshot} onDateRangeChange={dashboard.setSelectedRange} chartPeriod={dashboard.chartPeriod} onChartPeriod={dashboard.setChartPeriod} onNavigate={props.onNavigate} />}</PageShell>
 }

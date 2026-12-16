@@ -152,14 +152,11 @@ export function registerSystemRoutes(
         });
       }
     }
-    return {
-      status: 'ACTIVATION_REQUIRED',
-      ok: true,
-      success: true,
-      registered: true,
-      businessId: body?.businessId,
-      message: 'Store registration saved.',
-    };
+    return reply.status(503).send({
+      error: 'LicensingUnavailable',
+      message: 'Company registration service is not connected. Restart the POS server and try again.',
+      statusCode: 503,
+    });
   };
   app.post('/api/licensing/register', handleRegister);
   app.post('/api/cloud-license/register', handleRegister);
@@ -200,11 +197,11 @@ export function registerSystemRoutes(
         });
       }
     }
-    return {
-      ...getLicensePayload(),
-      license_id: key || 'VTX-RETAIL-DEV',
-      message: 'License activated successfully.',
-    };
+    return reply.status(503).send({
+      error: 'LicensingUnavailable',
+      message: 'Company activation service is not connected. Restart the POS server and try again.',
+      statusCode: 503,
+    });
   };
   app.post('/api/licensing/activate', handleActivate);
   app.post('/api/cloud-license/activate', handleActivate);

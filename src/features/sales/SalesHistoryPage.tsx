@@ -5,8 +5,9 @@ import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { TopNavHeader } from '../../shared/layout/TopNavHeader'
 import { CustomSelect } from '../../shared/ui/CustomSelect'
 import { DateRangeFilter } from '../../shared/ui/DateRangeFilter'
-import { Icon } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon } from '../../shared/ui/Icon'
 import { exportToExcel } from '../../shared/utils/exportUtils'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import { triggerRefreshShimmer } from '../../services/retail-events'
 import { useSales, type SalesController } from './useSales'
 
@@ -136,7 +137,33 @@ function BillDetailModal({ controller }: { controller: SalesController }) {
         </div>
 
         <div className="medkit-modal-footer">
-          <button type="button" onClick={() => window.print()} className="medkit-btn-outline">
+          <button
+            type="button"
+            onClick={() => {
+              void printThermalReceipt({
+                type: 'Reprint',
+                manual: true,
+                receipt: {
+                  storeName: detail.businessName,
+                  branchName: detail.branchName,
+                  invoiceNumber: detail.invoiceNumber,
+                  date: new Date(detail.completedAt).toLocaleString('en-PK'),
+                  cashierName: detail.cashierName,
+                  customerName: detail.customerName || 'Walk-in Customer',
+                  items: detail.lines.map(line => ({
+                    name: line.name,
+                    quantity: line.quantityMilli / 1000,
+                    unitPriceRupees: line.unitPricePaisa / 100,
+                    lineTotalRupees: line.lineTotalPaisa / 100,
+                  })),
+                  subtotalRupees: detail.totalPaisa / 100,
+                  totalRupees: detail.netPaisa / 100,
+                  paymentMethod: detail.paymentMethod,
+                },
+              })
+            }}
+            className="medkit-btn-outline"
+          >
             <Icon name="receipt" size={15} /> Print Bill
           </button>
           <button type="button" onClick={() => controller.setDetail(null)} className="medkit-btn-primary">
@@ -372,10 +399,7 @@ export default function SalesHistoryPage(props: PageProps) {
                     cursor: 'pointer',
                   }}
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
-                  </svg>
+                  <ExcelIcon />
                   <span>Export Excel</span>
                 </button>
               )}

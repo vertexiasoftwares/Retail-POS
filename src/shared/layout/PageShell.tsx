@@ -56,7 +56,7 @@ export function PageShell({ activePage, className = '', header, children, onNavi
 
   return (
     <div
-      className={`app-shell ${className} ${
+      className={`app-shell pos-soft-ui ${className} ${
         isExpanded ? 'sidebar-expanded sidebar-locked' : 'sidebar-collapsed sidebar-is-collapsed'
       }`.trim()}
     >

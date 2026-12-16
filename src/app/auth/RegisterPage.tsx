@@ -78,7 +78,8 @@ export function RegisterPage({ onSuccess, onNavigateToLogin, onNavigateToActivat
             ownerName: formData.ownerName.trim(),
             username: formData.username.trim(),
             password: formData.password,
-          })
+            resetForNewBusiness: !formData.existingRegistrationId.trim(),
+          } as any)
           // Never auto-enter the POS after registration before license activation
           await window.vertexia.auth.logout().catch(() => {})
         } catch (setupErr: any) {

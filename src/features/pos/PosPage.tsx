@@ -31,7 +31,7 @@ export default function PosPage(props:PageProps) {
     pos.addProduct(product);setSearch('')
   }
 
-  const header=(onMenu:()=>void) => <PosHeader ref={searchRef} onMenu={onMenu} data={pos.data} search={search} onSearch={setSearch} onSearchEnter={addSearchMatch} onScan={() => setShowScanner(true)} onNavigate={props.onNavigate} />
+  const header=(onMenu:()=>void) => <PosHeader ref={searchRef} onMenu={onMenu} data={pos.data} search={search} onSearch={setSearch} onSearchEnter={addSearchMatch} onScan={() => setShowScanner(true)} onOpenHeld={() => setDialog('held')} onNavigate={props.onNavigate} />
   let content
   if(pos.loading && !pos.data) content=<ShimmerLoading fullScreen={false} title="Vertexia Retail POS" subtitle="Loading products, customers & shift records…" />
   else if(pos.error && !pos.data) content=<main className="pos-runtime-state error"><Icon name="warning" size={30}/><h1>POS unavailable</h1><p>{pos.error}</p><button onClick={() => void pos.refresh()}>Retry</button></main>

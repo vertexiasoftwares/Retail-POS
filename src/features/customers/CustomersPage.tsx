@@ -9,7 +9,8 @@ import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { TopNavHeader } from '../../shared/layout/TopNavHeader'
 import { CustomSelect } from '../../shared/ui/CustomSelect'
 import { exportToExcel } from '../../shared/utils/exportUtils'
-import { Icon } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon } from '../../shared/ui/Icon'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import type { CustomerQuery, CustomerReceipt } from '../../types/accounts'
 import type { RetailPaymentMethod } from '../../types/desktop-api'
 
@@ -34,7 +35,7 @@ export default function CustomersPage(props: PageProps) {
   const { session, can } = useAuth()
   const branchId = session!.branchId
 
-  const [activeTab, setActiveTab] = useState<'all' | 'due' | 'active' | 'inactive'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'due'>('all')
   const [search, setSearch] = useState('')
   const [cityFilter, setCityFilter] = useState('all')
   const [groupFilter, setGroupFilter] = useState('all')
@@ -50,14 +51,17 @@ export default function CustomersPage(props: PageProps) {
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showCollectModal, setShowCollectModal] = useState(false)
-  const [actionMenuId, setActionMenuId] = useState<string | null>(null)
+  const [showDetailModal, setShowDetailModal] = useState(false)
+  const [actionMenu, setActionMenu] = useState<{ id: string; top: number; right: number } | null>(null)
+  const [reprintBanner, setReprintBanner] = useState('')
 
   useEscapeKey(() => {
     setShowAddModal(false)
     setShowEditModal(false)
     setShowCollectModal(false)
-    setActionMenuId(null)
-  }, showAddModal || showEditModal || showCollectModal || Boolean(actionMenuId))
+    setShowDetailModal(false)
+    setActionMenu(null)
+  }, showAddModal || showEditModal || showCollectModal || showDetailModal || Boolean(actionMenu))
 
   // Form states
   const [name, setName] = useState('')
@@ -81,7 +85,7 @@ export default function CustomersPage(props: PageProps) {
   // Map tabs to backend filter
   const queryFilter: CustomerQuery['filter'] = useMemo(() => {
     if (activeTab === 'due') return 'due'
-    if (activeTab === 'inactive' || statusFilter === 'inactive') return 'inactive'
+    if (statusFilter === 'inactive') return 'inactive'
     if (statusFilter === 'due') return 'due'
     return 'all'
   }, [activeTab, statusFilter])
@@ -296,26 +300,6 @@ export default function CustomersPage(props: PageProps) {
           >
             Credit Customers
           </button>
-          <button
-            type="button"
-            className={`medkit-tab-btn ${activeTab === 'active' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('active')
-              setPage(1)
-            }}
-          >
-            Active
-          </button>
-          <button
-            type="button"
-            className={`medkit-tab-btn ${activeTab === 'inactive' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('inactive')
-              setPage(1)
-            }}
-          >
-            Inactive
-          </button>
         </div>
 
         {/* Filter Toolbar */}
@@ -416,18 +400,20 @@ export default function CustomersPage(props: PageProps) {
               marginLeft: 'auto',
             }}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2"/>
-              <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-            </svg>
+            <ExcelIcon />
             <span>Export Excel</span>
           </button>
         </div>
 
-        {/* Two-Column Layout */}
-        <div className="medkit-two-col-layout">
-          {/* Left Table (~65% width) */}
-          <div className="medkit-card">
+        {reprintBanner && (
+          <div className="mb-3 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-xs font-medium text-[#5E0CF3] flex items-center justify-between">
+            <span>{reprintBanner}</span>
+            <button type="button" onClick={() => setReprintBanner('')} className="text-purple-500 hover:text-purple-800">✕</button>
+          </div>
+        )}
+
+        {/* Full-Width Customers Table */}
+        <div className="medkit-card">
             <div className="medkit-table-wrap">
               <table className="medkit-table">
                 <thead>
@@ -460,7 +446,7 @@ export default function CustomersPage(props: PageProps) {
                       </td>
                     </tr>
                   )}
-                  {list.data?.customers.map((row, idx) => {
+                  {list.data?.customers.map(row => {
                     const isSelected = selectedId === row.id
                     const initials = getInitials(row.name)
                     const avatarColor = getAvatarColor(row.name)
@@ -507,28 +493,39 @@ export default function CustomersPage(props: PageProps) {
                             {row.isActive ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td style={{ textAlign: 'center', position: 'relative', zIndex: actionMenuId === row.id ? 60 : 1 }} onClick={e => e.stopPropagation()}>
+                        <td style={{ textAlign: 'center', position: 'relative', zIndex: actionMenu?.id === row.id ? 60 : 1 }} onClick={e => e.stopPropagation()}>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={e => {
+                              const rect = e.currentTarget.getBoundingClientRect()
                               choose(row.id)
-                              setActionMenuId(actionMenuId === row.id ? null : row.id)
+                              setActionMenu(prev =>
+                                prev?.id === row.id
+                                  ? null
+                                  : {
+                                      id: row.id,
+                                      top: Math.min(rect.bottom + 6, window.innerHeight - 190),
+                                      right: Math.max(12, window.innerWidth - rect.right),
+                                    }
+                              )
                             }}
                             className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                             title="More actions"
                           >
                             ···
                           </button>
-                          {actionMenuId === row.id && (
+                          {actionMenu?.id === row.id && (
                             <div
-                              className={`absolute right-2 ${idx >= 2 || ((list.data?.customers.length || 0) <= 4 && idx >= 1) ? 'bottom-8' : 'top-8'} z-50 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 text-left text-xs animate-in fade-in`}
+                              style={{ position: 'fixed', top: actionMenu.top, right: actionMenu.right, zIndex: 9999 }}
+                              className="w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 text-left text-xs"
                               onClick={e => e.stopPropagation()}
                             >
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActionMenuId(null)
+                                  setActionMenu(null)
                                   choose(row.id)
+                                  setShowDetailModal(true)
                                 }}
                                 className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
                               >
@@ -537,7 +534,58 @@ export default function CustomersPage(props: PageProps) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActionMenuId(null)
+                                  setActionMenu(null)
+                                  choose(row.id)
+                                  void (async () => {
+                                    if (!window.vertexia) return
+                                    try {
+                                      const custDetail = await window.vertexia.customers.detail(branchId, row.id, 1)
+                                      const latestSale = custDetail.sales?.[0]
+                                      if (!latestSale) {
+                                        setReprintBanner(`No bills found for ${row.name} to reprint.`)
+                                        return
+                                      }
+                                      const saleDetail = await window.vertexia.sales.getDetail(branchId, latestSale.id)
+                                      const result = await printThermalReceipt({
+                                        type: 'Reprint',
+                                        manual: true,
+                                        receipt: {
+                                          storeName: saleDetail.businessName,
+                                          branchName: saleDetail.branchName,
+                                          invoiceNumber: saleDetail.invoiceNumber,
+                                          date: new Date(saleDetail.completedAt).toLocaleString('en-PK'),
+                                          cashierName: saleDetail.cashierName,
+                                          customerName: saleDetail.customerName || row.name,
+                                          customerPhone: row.phone || undefined,
+                                          items: saleDetail.lines.map(line => ({
+                                            name: line.name,
+                                            quantity: line.quantityMilli / 1000,
+                                            unitPriceRupees: line.unitPricePaisa / 100,
+                                            lineTotalRupees: line.lineTotalPaisa / 100,
+                                          })),
+                                          subtotalRupees: saleDetail.totalPaisa / 100,
+                                          totalRupees: saleDetail.netPaisa / 100,
+                                          paymentMethod: saleDetail.paymentMethod,
+                                        },
+                                      })
+                                      if (result.status === 'printed') {
+                                        setReprintBanner(`Reprinted ${saleDetail.invoiceNumber} for ${row.name}.`)
+                                      } else if (result.status === 'failed') {
+                                        setReprintBanner(result.reason || `Failed to print ${saleDetail.invoiceNumber}.`)
+                                      }
+                                    } catch (err) {
+                                      setReprintBanner(err instanceof Error ? err.message : 'Unable to load latest bill for reprint.')
+                                    }
+                                  })()
+                                }}
+                                className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
+                              >
+                                <Icon name="receipt" size={14} /> Bill Reprint
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionMenu(null)
                                   choose(row.id)
                                   openCollect()
                                 }}
@@ -548,7 +596,7 @@ export default function CustomersPage(props: PageProps) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActionMenuId(null)
+                                  setActionMenu(null)
                                   choose(row.id)
                                   setEditName(row.name)
                                   setEditPhone(row.phone || '')
@@ -620,11 +668,17 @@ export default function CustomersPage(props: PageProps) {
             </div>
           </div>
 
-          {/* Right Column Inspector (~35% width) */}
-          <div className="flex flex-col gap-5">
-            {customer ? (
-              <div className="medkit-card">
-                <div className="medkit-card-body">
+        {/* Modal: Customer Details (opened from 3-dots View Details) */}
+        {showDetailModal && customer && (
+          <div className="medkit-modal-backdrop" onClick={() => setShowDetailModal(false)}>
+            <div className="medkit-modal" style={{ maxWidth: 640 }} onClick={e => e.stopPropagation()}>
+              <div className="medkit-modal-header">
+                <h2>Customer Details</h2>
+                <button type="button" onClick={() => setShowDetailModal(false)} className="text-slate-400 hover:text-slate-700 text-lg leading-none">
+                  ✕
+                </button>
+              </div>
+              <div className="p-5 max-h-[75vh] overflow-y-auto">
                   {/* Customer Header */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex items-center gap-3">
@@ -894,13 +948,8 @@ export default function CustomersPage(props: PageProps) {
                   )}
                 </div>
               </div>
-            ) : (
-              <div className="medkit-card p-6 text-center text-slate-400 text-sm">
-                Select a customer from the table to view details.
-              </div>
-            )}
-          </div>
-        </div>
+            </div>
+        )}
 
         {/* Modal: Add Customer */}
         {showAddModal && (
@@ -1211,7 +1260,34 @@ export default function CustomersPage(props: PageProps) {
                 </div>
               </div>
               <div className="medkit-modal-footer">
-                <button type="button" onClick={() => window.print()} className="medkit-btn-outline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void printThermalReceipt({
+                      type: 'Reprint',
+                      manual: true,
+                      receipt: {
+                        invoiceNumber: receipt.number,
+                        date: new Date(receipt.occurredAt).toLocaleString('en-PK'),
+                        cashierName: receipt.receivedBy,
+                        customerName: receipt.customerName,
+                        items: [
+                          {
+                            name: 'Customer Credit Payment',
+                            quantity: 1,
+                            unitPriceRupees: receipt.amountPaisa / 100,
+                            lineTotalRupees: receipt.amountPaisa / 100,
+                          },
+                        ],
+                        subtotalRupees: receipt.amountPaisa / 100,
+                        totalRupees: receipt.amountPaisa / 100,
+                        paymentMethod: receipt.method,
+                        reason: `Remaining Balance: ${money(receipt.balanceAfterPaisa)}`,
+                      },
+                    })
+                  }}
+                  className="medkit-btn-outline"
+                >
                   Print Receipt
                 </button>
                 <button type="button" onClick={() => setReceipt(null)} className="medkit-btn-primary">

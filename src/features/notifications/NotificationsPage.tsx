@@ -183,7 +183,7 @@ export default function NotificationsPage(props: PageProps) {
             marginBottom: '20px',
           }}
         >
-          <div
+          <div className="soft-panel"
             style={{
               background: '#fff',
               border: '1px solid #e2e8f0',
@@ -200,7 +200,7 @@ export default function NotificationsPage(props: PageProps) {
             </div>
           </div>
 
-          <div
+          <div className="soft-panel"
             style={{
               background: '#fff',
               border: '1px solid #e2e8f0',
@@ -217,7 +217,7 @@ export default function NotificationsPage(props: PageProps) {
             </div>
           </div>
 
-          <div
+          <div className="soft-panel"
             style={{
               background: '#fff',
               border: '1px solid #e2e8f0',
@@ -234,7 +234,7 @@ export default function NotificationsPage(props: PageProps) {
             </div>
           </div>
 
-          <div
+          <div className="soft-panel"
             style={{
               background: '#fff',
               border: '1px solid #e2e8f0',
@@ -253,7 +253,7 @@ export default function NotificationsPage(props: PageProps) {
         </div>
 
         {/* Filter controls row */}
-        <div
+        <div className="soft-panel"
           style={{
             background: '#fff',
             border: '1px solid #e2e8f0',
@@ -370,7 +370,7 @@ export default function NotificationsPage(props: PageProps) {
         {/* Notifications List */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {filtered.length === 0 ? (
-            <div
+            <div className="soft-panel"
               style={{
                 background: '#fff',
                 border: '1px solid #e2e8f0',

@@ -13,7 +13,7 @@ export function registerCashRoutes(
 ): void {
   // GET /api/cash/snapshot?branchId=...
   app.get('/api/cash/snapshot', async (request, reply) => {
-    const query = request.query as { branchId?: string };
+    const query = request.query as { branchId?: string; dateFrom?: string; dateTo?: string };
     if (!query.branchId) {
       return reply.status(400).send({ error: 'BadRequest', message: 'A branch is required.', statusCode: 400 });
     }
@@ -21,7 +21,11 @@ export function registerCashRoutes(
     if (!guarded) return;
 
     try {
-      const snapshot = db.cash.snapshot(query.branchId, guarded.session.userId);
+      const range = query.dateFrom !== undefined || query.dateTo !== undefined
+        ? { dateFrom: query.dateFrom || '', dateTo: query.dateTo || '' }
+        : undefined;
+      const userId = guarded.session.role === 'Owner' || guarded.session.role === 'Manager' ? undefined : guarded.session.userId;
+      const snapshot = db.cash.snapshot(query.branchId, userId, range);
       return snapshot;
     } catch (err: any) {
       return reply.status(400).send({ error: 'CashSnapshotError', message: err?.message || 'Failed to load cash snapshot.', statusCode: 400 });

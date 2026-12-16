@@ -2,7 +2,7 @@ import fastify, { type FastifyInstance, type FastifyRequest, type FastifyReply }
 import fastifyStatic from '@fastify/static'
 import { timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
 import { VertexiaDatabase } from '../electron/database/database.mjs'
 import { AuthRepository } from '../electron/database/auth.mjs'
 import { BackupService } from '../electron/backup.mjs'
@@ -310,7 +310,12 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
     await app.register(fastifyStatic, {
       root: staticPath,
       prefix: '/',
-      wildcard: false,
+      // Resolve assets from disk so a frontend rebuild can add new hashed files
+      // without requiring the POS server to enumerate them again at startup.
+      wildcard: true,
+      setHeaders: (response, filePath) => {
+        if (extname(filePath) === '.html') response.header('Cache-Control', 'no-store')
+      },
     })
 
     // SPA client-side routing fallback: Serve index.html for non-API routes
@@ -323,6 +328,11 @@ export async function createServer(options: ServerOptions = {}): Promise<ServerI
             message: `API endpoint '${request.method} ${request.url}' not found.`,
             statusCode: 404,
           })
+          return
+        }
+        const pathname = new URL(request.url, 'http://localhost').pathname
+        if (pathname.startsWith('/assets/') || extname(pathname)) {
+          reply.status(404).send({ error: 'NotFound', message: 'Static asset not found.', statusCode: 404 })
           return
         }
         reply.sendFile('index.html')

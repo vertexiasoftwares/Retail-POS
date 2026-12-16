@@ -15,6 +15,7 @@ import {
   type PosSettings,
 } from '../../shared/settings/posSettings'
 import { exportToExcel, exportToPdf } from '../../shared/utils/exportUtils'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import { notifyRetailDataChanged, triggerRefreshShimmer } from '../../services/retail-events'
 import type { BackupStatus, BackupSummary } from '../../types/recovery'
 import type { PosPaymentMethod } from '../../types/desktop-api'
@@ -68,6 +69,21 @@ export default function SettingsPage(props: PageProps) {
   const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
+  const [printerList, setPrinterList] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([])
+
+  const refreshPrinters = useCallback(async () => {
+    if (!window.vertexia?.printer?.getList) return
+    try {
+      const list = await window.vertexia.printer.getList()
+      setPrinterList(Array.isArray(list) ? list : [])
+    } catch {
+      setPrinterList([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshPrinters()
+  }, [refreshPrinters])
 
   useEscapeKey(() => {
     if (!authBusy) {
@@ -429,15 +445,16 @@ export default function SettingsPage(props: PageProps) {
             borderBottom: '1px solid #e2e8f0',
             padding: '12px 24px',
             display: 'flex',
-            flexWrap: 'wrap',
+            flexWrap: 'nowrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
             width: '100%',
             boxSizing: 'border-box',
+            overflowX: 'auto',
           }}
         >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {TABS.map(tab => {
               const active = activeTab === tab.id
               return (
@@ -471,7 +488,7 @@ export default function SettingsPage(props: PageProps) {
           </div>
 
           {isConfigTab && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', flexShrink: 0 }}>
               {hasUnsavedChanges && (
                 <span
                   style={{
@@ -513,7 +530,7 @@ export default function SettingsPage(props: PageProps) {
                   padding: '9px 18px',
                   borderRadius: 9,
                   border: 0,
-                  background: 'linear-gradient(135deg, #7A35F6, #5E0CF3)',
+                  background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
                   color: '#ffffff',
                   fontSize: 14,
                   fontWeight: 700,
@@ -521,7 +538,8 @@ export default function SettingsPage(props: PageProps) {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 7,
-                  boxShadow: '0 3px 10px rgba(94, 12, 243, 0.25)',
+                  whiteSpace: 'nowrap',
+                  boxShadow: '0 3px 10px rgba(22, 163, 74, 0.25)',
                 }}
               >
                 <Icon name="check" size={16} /> Save Settings
@@ -551,7 +569,7 @@ export default function SettingsPage(props: PageProps) {
                 Update your store name, contact details, and system/receipt logo. Saving requires your login password.
               </p>
 
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
                   <label style={labelStyle}>
                     Store / Business Name
@@ -601,16 +619,6 @@ export default function SettingsPage(props: PageProps) {
                     value={draft.businessAddress}
                     placeholder="Shop #1, Main Bazaar, Lahore"
                     onChange={e => updateDraft('businessAddress', e.target.value)}
-                  />
-                </label>
-
-                <label style={labelStyle}>
-                  NTN / Tax Registration Number
-                  <input
-                    style={inputStyle}
-                    value={draft.taxNumber}
-                    placeholder="Optional — printed on bills if filled"
-                    onChange={e => updateDraft('taxNumber', e.target.value)}
                   />
                 </label>
 
@@ -690,26 +698,6 @@ export default function SettingsPage(props: PageProps) {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-                  {canPage('Branches') && (
-                    <button
-                      type="button"
-                      onClick={() => props.onNavigate('Branches')}
-                      style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontSize: 14, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <Icon name="store" size={16} /> Manage Branches
-                    </button>
-                  )}
-                  {canPage('License') && (
-                    <button
-                      type="button"
-                      onClick={() => props.onNavigate('License')}
-                      style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontSize: 14, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                    >
-                      <Icon name="key" size={16} /> License Status
-                    </button>
-                  )}
-                </div>
               </div>
             </div>
           )}
@@ -721,7 +709,46 @@ export default function SettingsPage(props: PageProps) {
               <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
                 Customize POS bill layout, store details, and footer message. Click <strong>Save Settings</strong> above with your password to apply permanently.
               </p>
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
+                <label style={labelStyle}>
+                  Printer Mode
+                  <select
+                    style={{ ...inputStyle, maxWidth: 280 }}
+                    value={draft.printerMode}
+                    onChange={e => updateDraft('printerMode', e.target.value === 'demo' ? 'demo' : 'windows')}
+                  >
+                    <option value="windows">Windows Thermal / Receipt Printer</option>
+                    <option value="demo">Demo / Preview Only</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  Thermal Printer Name
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', maxWidth: 380 }}>
+                    <select
+                      style={{ ...inputStyle, flex: 1 }}
+                      value={draft.printerName}
+                      onChange={e => updateDraft('printerName', e.target.value)}
+                    >
+                      <option value="">Default Windows Printer</option>
+                      {printerList.map(printer => (
+                        <option key={printer.name} value={printer.name}>
+                          {printer.displayName || printer.name}{printer.isDefault ? ' (Default)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void refreshPrinters()}
+                      title="Refresh Printers"
+                      style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <Icon name="refresh" size={14} /> Refresh
+                    </button>
+                  </div>
+                  <span style={{ fontSize: 13.5, fontWeight: 400, color: '#475569' }}>
+                    Select your connected thermal printer (58mm / 80mm) or leave on Default Windows Printer.
+                  </span>
+                </label>
                 <label style={labelStyle}>
                   Thermal Paper Width
                   <select
@@ -796,6 +823,15 @@ export default function SettingsPage(props: PageProps) {
                     />
                     Show cashier name on receipt
                   </label>
+                  <label style={checkLabelStyle}>
+                    <input
+                      type="checkbox"
+                      checked={draft.autoPrintAfterSale}
+                      onChange={e => updateDraft('autoPrintAfterSale', e.target.checked)}
+                      style={{ width: 17, height: 17 }}
+                    />
+                    Auto print receipt after completing sale
+                  </label>
                 </div>
               </div>
 
@@ -805,10 +841,47 @@ export default function SettingsPage(props: PageProps) {
                   <span style={{ fontSize: 14, color: '#334155', fontWeight: 700 }}>Live Receipt Preview ({draft.receiptPaperWidth})</span>
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={async () => {
+                      setError('')
+                      setNotice('')
+                      const result = await printThermalReceipt({
+                        settings: draft,
+                        type: 'Sale',
+                        manual: true,
+                        receipt: {
+                          storeName: storeName || session?.businessName || 'Vertexia Retail POS',
+                          branchName: branchName || activeBranch?.name || '',
+                          storeAddress: [draft.businessAddress, branchCity || draft.businessCity].filter(Boolean).join(', '),
+                          storePhone: draft.businessPhone,
+                          taxNumber: draft.taxNumber,
+                          invoiceNumber: 'TEST-001',
+                          date: new Date().toLocaleString('en-PK'),
+                          cashierName: session?.name || 'Owner',
+                          customerName: 'Demo Customer',
+                          customerPhone: '0300-0000000',
+                          items: [
+                            { name: 'Test Item A', quantity: 2, unitPriceRupees: 150, lineTotalRupees: 300 },
+                            { name: 'Test Item B', quantity: 1, unitPriceRupees: 250, lineTotalRupees: 250 },
+                          ],
+                          subtotalRupees: 550,
+                          discountRupees: 0,
+                          totalRupees: 550,
+                          cashReceivedRupees: 600,
+                          changeRupees: 50,
+                          paymentMethod: 'Cash',
+                        },
+                      })
+                      if (result.status === 'printed') {
+                        setNotice(`Test receipt sent to ${draft.printerName || 'Default Printer'}.`)
+                      } else if (result.status === 'demo') {
+                        setNotice('Printer mode is set to Demo / Preview Only.')
+                      } else {
+                        setError(result.reason || 'Test print failed.')
+                      }
+                    }}
                     style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontSize: 14, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
-                    <Icon name="receipt" size={16} /> Print Test
+                    <Icon name="receipt" size={16} /> Test Print
                   </button>
                 </div>
                 <div
@@ -882,7 +955,7 @@ export default function SettingsPage(props: PageProps) {
               <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
                 Control default checkout method and discount rules on the POS screen.
               </p>
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <label style={labelStyle}>
                   Default Payment Method
                   <select
@@ -920,7 +993,7 @@ export default function SettingsPage(props: PageProps) {
               <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
                 Set default alert levels for newly created products.
               </p>
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <label style={labelStyle}>
                   Default Minimum Stock Alert Level
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -957,7 +1030,7 @@ export default function SettingsPage(props: PageProps) {
               <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
                 Pre-configure shift opening cash float defaults.
               </p>
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <label style={labelStyle}>
                   Default Opening Cash Float (Rs)
                   <input
@@ -992,7 +1065,7 @@ export default function SettingsPage(props: PageProps) {
                 Update your login password and review staff role access.
               </p>
 
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Change Password</h3>
                 <form onSubmit={handlePasswordChange} style={{ maxWidth: 420 }}>
                   <label style={labelStyle}>
@@ -1041,7 +1114,7 @@ export default function SettingsPage(props: PageProps) {
                 </form>
               </div>
 
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Staff Permissions</h3>
                 <p style={{ fontSize: 14, color: '#475569', marginBottom: 12 }}>
                   Signed in as <strong>{session?.name}</strong> ({session?.role}). Manage cashier/manager accounts and tab access in Staff.
@@ -1071,7 +1144,7 @@ export default function SettingsPage(props: PageProps) {
                   Take backups from the main PC. You can trigger server backups here, while database restore is locked on web browsers.
                 </div>
               )}
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Protect Your Data</h3>
                 <p style={{ fontSize: 14, color: '#475569', marginBottom: 14 }}>
                   A local automatic backup is created once a day while the desktop app runs. Store backup files in a safe private drive.
@@ -1201,7 +1274,7 @@ export default function SettingsPage(props: PageProps) {
                 </div>
               )}
 
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Backup History</h3>
                 <p style={{ fontSize: 14, color: '#475569', marginBottom: 12 }}>Latest 100 backups stored locally.</p>
                 <div style={{ overflowX: 'auto' }}>
@@ -1260,7 +1333,7 @@ export default function SettingsPage(props: PageProps) {
               <p style={{ fontSize: 14, color: '#475569', marginBottom: 20 }}>
                 Download clean Microsoft Excel workbooks (.xlsx) or formatted PDF files directly to your device.
               </p>
-              <div style={cardStyle}>
+              <div className="soft-panel" style={cardStyle}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   {(
                     [
@@ -1361,7 +1434,7 @@ export default function SettingsPage(props: PageProps) {
           >
             <div
               style={{
-                background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)',
+                background: 'linear-gradient(135deg, #5e0cf3 0%, #7c3aed 100%)',
                 padding: '16px 20px',
                 display: 'flex',
                 alignItems: 'center',

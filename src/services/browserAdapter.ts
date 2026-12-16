@@ -107,7 +107,11 @@ export function createBrowserAdapter(): VertexiaDesktopApi {
       reverse: async (request: any) => apiClient.post('/expenses/reverse', request),
     },
     cash: {
-      getSnapshot: async (branchId: string) => apiClient.get(`/cash/snapshot?branchId=${encodeURIComponent(branchId)}`),
+      getSnapshot: async (branchId: string, range?: import('../types/recovery').CashHistoryQuery) => {
+        const params = new URLSearchParams({ branchId });
+        if (range) { params.set('dateFrom', range.dateFrom); params.set('dateTo', range.dateTo); }
+        return apiClient.get(`/cash/snapshot?${params}`);
+      },
       closeShift: async (request: any) => apiClient.post('/cash/close-shift', request),
       move: async (request: any) => apiClient.post('/cash/move', request),
       forceClose: async (request: any) => apiClient.post('/cash/force-close', request),

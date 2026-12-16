@@ -8,6 +8,8 @@ import {
   refreshRetailLicense,
   getRegistrationIdentity,
   getStoredRegistration,
+  getRegistrationSyncError,
+  registerRetailBusiness,
   type CloudLicenseStatusOutput,
 } from '../../services/cloudLicensing'
 
@@ -21,7 +23,7 @@ export function LicenseActivation({ onSuccess, onNavigateToLogin, onNavigateToRe
   const [license, setLicense] = useState<CloudLicenseStatusOutput | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(getRegistrationSyncError)
   const [successMsg, setSuccessMsg] = useState('')
   const [copied, setCopied] = useState(false)
 
@@ -117,6 +119,22 @@ export function LicenseActivation({ onSuccess, onNavigateToLogin, onNavigateToRe
       }
     } catch (err: any) {
       setError(err?.message || 'Verification failed. Check your internet connection.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSendRegistration = async () => {
+    if (busy || !registration) return
+    setBusy(true)
+    setError('')
+    setSuccessMsg('')
+    try {
+      await registerRetailBusiness(registration)
+      setLicense(await fetchCloudLicenseStatus())
+      setSuccessMsg('Registration sent to the company. Refresh the Retail POS clients list in the company portal to generate your key.')
+    } catch (err: any) {
+      setError(getRegistrationSyncError() || err?.message || 'Registration could not be sent. Please retry.')
     } finally {
       setBusy(false)
     }
@@ -267,6 +285,20 @@ export function LicenseActivation({ onSuccess, onNavigateToLogin, onNavigateToRe
               </button>
             </div>
           </div>
+
+          {registration && !license?.accessAllowed && (
+            <div className="mb-4 text-xs text-slate-500">
+              <p className="mb-2">Store missing from the company portal? Send its registration again using the same Registration ID.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSendRegistration()}
+                className="w-full rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 font-semibold text-[#5E0CF3] disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Please wait…' : 'Send Registration to Company'}
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2" role="alert">

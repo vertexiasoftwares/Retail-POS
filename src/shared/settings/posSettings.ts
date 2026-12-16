@@ -10,6 +10,8 @@ export type PosSettings = {
   businessAddress: string
   taxNumber: string
   // Receipt settings
+  printerMode: 'windows' | 'demo'
+  printerName: string
   receiptPaperWidth: ReceiptPaperWidth
   receiptHeader: string
   receiptFooter: string
@@ -38,6 +40,8 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   businessCity: '',
   businessAddress: '',
   taxNumber: '',
+  printerMode: 'windows',
+  printerName: '',
   receiptPaperWidth: '80mm',
   receiptHeader: '',
   receiptFooter: 'Thank you for shopping with us.',

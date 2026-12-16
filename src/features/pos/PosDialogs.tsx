@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
 import { Icon } from '../../shared/ui/Icon'
 import { getPosSettings, savePosSettings, usePosSettings, useSystemLogo, type ReceiptPaperWidth } from '../../shared/settings/posSettings'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import type { PosController } from './usePos'
 import { formatPosMoney as money } from './pos-format'
 
@@ -462,7 +463,39 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
           <button type="button" disabled={pos.busy} onClick={() => pos.closeBillPreview()}>
             Close
           </button>
-          <button type="button" disabled={pos.busy} onClick={() => window.print()} className="receipt-print-btn">
+          <button
+            type="button"
+            disabled={pos.busy}
+            onClick={() => {
+              void printThermalReceipt({
+                type: 'Sale',
+                manual: true,
+                receipt: {
+                  storeName: pos.data?.businessName,
+                  branchName: pos.data?.branchName,
+                  invoiceNumber: 'PREVIEW',
+                  date: new Date(preview.createdAt).toLocaleString('en-PK'),
+                  cashierName: pos.data?.userName,
+                  customerName: preview.customerName || 'Walk-in Customer',
+                  customerPhone: preview.customerPhone || undefined,
+                  items: preview.lines.map(line => ({
+                    name: line.name,
+                    quantity: line.quantityMilli / 1000,
+                    unitPriceRupees: line.unitPricePaisa / 100,
+                    discountRupees: line.discountPaisa / 100,
+                    lineTotalRupees: line.lineTotalPaisa / 100,
+                  })),
+                  subtotalRupees: preview.subtotalPaisa / 100,
+                  discountRupees: preview.discountPaisa / 100,
+                  totalRupees: preview.totalPaisa / 100,
+                  cashReceivedRupees: preview.cashReceivedPaisa / 100,
+                  changeRupees: preview.changePaisa / 100,
+                  paymentMethod: preview.paymentMethod,
+                },
+              })
+            }}
+            className="receipt-print-btn"
+          >
             <Icon name="receipt" size={16} /> Print
           </button>
           <button

@@ -45,7 +45,7 @@ const api: VertexiaDesktopApi = {
     reverse: request => ipcRenderer.invoke('expenses:reverse', request),
   },
   cash: {
-    getSnapshot: branchId => ipcRenderer.invoke('cash:get-snapshot', branchId),
+    getSnapshot: (branchId, range) => ipcRenderer.invoke('cash:get-snapshot', branchId, range),
     closeShift: request => ipcRenderer.invoke('cash:close-shift', request),
     move: request => ipcRenderer.invoke('cash:move', request),
     forceClose: request => ipcRenderer.invoke('cash:force-close', request),
@@ -147,6 +147,12 @@ const api: VertexiaDesktopApi = {
       return () => ipcRenderer.removeListener('desktop-zoom-changed', listener)
     },
   },
+  printer: {
+    getList: () => ipcRenderer.invoke('printer:get-list'),
+    printReceipt: payload => ipcRenderer.invoke('printer:print-receipt', payload),
+    printRawReceipt: payload => ipcRenderer.invoke('printer:print-raw', payload),
+    rawTest: printerName => ipcRenderer.invoke('printer:raw-test', { printerName }),
+  },
 }
 
 contextBridge.exposeInMainWorld('vertexia', api)
@@ -158,4 +164,8 @@ contextBridge.exposeInMainWorld('desktopApp', {
     ipcRenderer.on('desktop-window-state-changed', listener)
     return () => ipcRenderer.removeListener('desktop-window-state-changed', listener)
   },
+  getPrinterList: () => ipcRenderer.invoke('printer:get-list'),
+  printReceipt: (payload: unknown) => ipcRenderer.invoke('printer:print-receipt', payload),
+  printRawReceipt: (payload: unknown) => ipcRenderer.invoke('printer:print-raw', payload),
+  rawPrinterTest: (printerName: string) => ipcRenderer.invoke('printer:raw-test', { printerName }),
 })

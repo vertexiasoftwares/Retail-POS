@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { CashCloseRequest, CashForceCloseRequest, CashMoveRequest, CashShiftRecord, CashSnapshot } from '../../src/types/recovery.js'
+import type { CashCloseRequest, CashForceCloseRequest, CashHistoryQuery, CashMoveRequest, CashShiftRecord, CashSnapshot } from '../../src/types/recovery.js'
 import { getActiveCounterId } from './context.mjs'
 import { postOperation, requireSafeInteger, requireText } from './posting.mjs'
 import { retailBusinessDate } from './retail.mjs'
@@ -42,19 +42,30 @@ export class CashRepository {
       closeReason: row.close_reason ? String(row.close_reason) : null,
     }
   }
-  snapshot(branchId: string, userId?: string): CashSnapshot {
+  snapshot(branchId: string, userId?: string, range?: CashHistoryQuery): CashSnapshot {
     this.branch(branchId)
+    if (range) {
+      for (const date of [range.dateFrom, range.dateTo]) {
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+          throw new Error('Choose valid start and end dates.')
+        }
+      }
+      if (range.dateFrom > range.dateTo) throw new Error('Start date must be on or before end date.')
+    }
     // Cashiers see their own shifts; owner/manager views include the whole branch.
     const actorId = this.actor()
     const user = this.db.prepare("SELECT role FROM users WHERE id=?").get(actorId) as Row | undefined
     const isManagerOrOwner = user?.role === 'Owner' || user?.role === 'Manager'
-    const targetUserId = isManagerOrOwner ? userId : (userId ?? actorId)
-    const rows = this.db.prepare(`SELECT s.*,s.note AS shift_note,u.name AS cashier_name,c.counted_cash_paisa,c.expected_cash_paisa,c.variance_paisa,c.note,cu.name AS closed_by_name FROM cash_shifts s JOIN users u ON u.id=s.cashier_id LEFT JOIN cash_shift_closings c ON c.shift_id=s.id LEFT JOIN users cu ON cu.id=c.closed_by WHERE s.branch_id=? ${targetUserId ? 'AND s.cashier_id=?' : ''} ORDER BY s.opened_at DESC,s.rowid DESC LIMIT 100`).all(...(targetUserId ? [branchId, targetUserId] : [branchId])) as Row[]
+    const targetUserId = isManagerOrOwner ? userId : actorId
+    const shiftParams = targetUserId ? [branchId, targetUserId] : [branchId]
+    if (range) shiftParams.push(range.dateFrom, range.dateTo)
+    const rows = this.db.prepare(`SELECT s.*,s.note AS shift_note,u.name AS cashier_name,c.counted_cash_paisa,c.expected_cash_paisa,c.variance_paisa,c.note,cu.name AS closed_by_name FROM cash_shifts s JOIN users u ON u.id=s.cashier_id LEFT JOIN cash_shift_closings c ON c.shift_id=s.id LEFT JOIN users cu ON cu.id=c.closed_by WHERE s.branch_id=? ${targetUserId ? 'AND s.cashier_id=?' : ''} ${range ? "AND date(s.opened_at,'+5 hours') BETWEEN ? AND ?" : ''} ORDER BY s.opened_at DESC,s.rowid DESC ${range ? '' : 'LIMIT 100'}`).all(...shiftParams) as Row[]
     const shifts = rows.map(row => this.record(row))
     const activeShifts = shifts.filter(shift => shift.status === 'open')
     const activeShift = activeShifts[0] ?? null
     const selected = activeShift ?? shifts[0]
-    const movements = selected ? (this.db.prepare(`
+    const movementParams = range ? [branchId, range.dateFrom, range.dateTo, ...(targetUserId ? [targetUserId] : [])] : [selected?.id ?? '']
+    const movements = range || selected ? (this.db.prepare(`
       SELECT
         t.*,
         n.reason,
@@ -100,10 +111,9 @@ export class CashRepository {
       LEFT JOIN users ue ON ue.id = ep.created_by
       LEFT JOIN expense_reversals er ON er.id = t.reference_id
       LEFT JOIN users uer ON uer.id = er.created_by
-      WHERE t.shift_id = ?
+      WHERE ${range ? `t.branch_id = ? AND t.business_date BETWEEN ? AND ? ${targetUserId ? 'AND sh.cashier_id = ?' : ''}` : 't.shift_id = ?'}
       ORDER BY t.occurred_at DESC, t.rowid DESC
-      LIMIT 300
-    `).all(selected.id) as Row[]).map(row => {
+    `).all(...movementParams) as Row[]).map(row => {
       const type = String(row.transaction_type)
       const ref = String(row.reference_id ?? '')
       const reason = String(row.reason ?? '').trim()
@@ -164,7 +174,10 @@ export class CashRepository {
         occurredAt: String(row.occurred_at),
       }
     }) : []
-    const movementCount = selected ? Number(this.db.prepare('SELECT COUNT(*) AS n FROM cash_transactions WHERE shift_id=?').get(selected.id)!.n) : 0
+    if (range) {
+      return { ...this.snapshot(branchId, userId), history: { ...range, shifts, movements } }
+    }
+    const movementCount = movements.length
     return { activeShift, activeShifts, shifts, movements, movementCount }
   }
   close(request: CashCloseRequest): CashShiftRecord {

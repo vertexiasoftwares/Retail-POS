@@ -1,10 +1,13 @@
-export type DashboardDateRange = 'today' | 'yesterday' | 'this_week'
+export type DashboardDateRange = 'today' | 'yesterday' | 'this_week' | 'last_7_days' | 'this_month' | 'last_month' | 'custom'
 export type DashboardChartPeriod = 'today' | '7_days' | '30_days'
 
 export type DashboardQuery = {
   branchId: string
   dateRange: DashboardDateRange
   chartPeriod: DashboardChartPeriod
+  startDate?: string
+  endDate?: string
+  rangeLabel?: string
 }
 
 export type DashboardBranch = {
@@ -429,7 +432,7 @@ export type VertexiaDesktopApi = {
     reverse(request: import('./accounts.js').ExpenseReverseRequest): Promise<{ reversalId: string; number: string }>
   }
   cash: {
-    getSnapshot(branchId: string): Promise<import('./recovery.js').CashSnapshot>
+    getSnapshot(branchId: string, range?: import('./recovery.js').CashHistoryQuery): Promise<import('./recovery.js').CashSnapshot>
     closeShift(request: import('./recovery.js').CashCloseRequest): Promise<import('./recovery.js').CashShiftRecord>
     move(request: import('./recovery.js').CashMoveRequest): Promise<{ transactionId: string; expectedCashPaisa: number }>
     forceClose(request: import('./recovery.js').CashForceCloseRequest): Promise<import('./recovery.js').CashShiftRecord>
@@ -535,6 +538,31 @@ export type VertexiaDesktopApi = {
     getZoomFactor(): number
     onZoomFactorChange?(callback: (factor: number) => void): () => void
   }
+  printer?: {
+    getList(): Promise<Array<{ name: string; displayName?: string; isDefault?: boolean }>>
+    printReceipt(payload: PrinterPrintPayload): Promise<PrinterPrintResult>
+    printRawReceipt(payload: PrinterPrintPayload): Promise<PrinterPrintResult>
+    rawTest(printerName: string): Promise<PrinterPrintResult>
+  }
+}
+
+export type PrinterPrintPayload = {
+  content: string
+  printerName?: string
+  paperSize?: '58mm' | '80mm'
+  autoPrint?: boolean
+  diagnostic?: boolean
+  logoDataUrl?: string
+  showLogoOnReceipt?: boolean
+  type?: string
+}
+
+export type PrinterPrintResult = {
+  success: boolean
+  reason?: string
+  printerName?: string
+  paperSize?: string
+  output?: string
 }
 
 export type SupportInfo = {

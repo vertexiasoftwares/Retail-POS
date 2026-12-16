@@ -17,12 +17,13 @@ import { VertexiaDatabase } from './database/database.mjs'
 import { AuthRepository } from './database/auth.mjs'
 import { BackupService } from './backup.mjs'
 import type { CustomerCollectRequest, CustomerCreateRequest, CustomerQuery, CustomerUpdateRequest, ExpensePostRequest, ExpenseQuery, ExpenseReverseRequest } from '../src/types/accounts.js'
-import type { BackupRestoreRequest, CashCloseRequest, CashForceCloseRequest, CashMoveRequest } from '../src/types/recovery.js'
+import type { BackupRestoreRequest, CashCloseRequest, CashForceCloseRequest, CashHistoryQuery, CashMoveRequest } from '../src/types/recovery.js'
 import { authorizeIpc, scopeOperation, licenseBranches } from './ipc-policy.mjs'
 import { requiresTransactionLicense } from './licensing/policy.mjs'
 import type { BusinessSetupInput, BusinessUpdateInput, StaffCreateInput, StaffUpdateInput } from '../src/types/auth.js'
 import type { PurchaseReceiveRequest, StockAdjustmentRequest, SupplierDeleteRequest, SupplierPayRequest } from '../src/types/desktop-api.js'
 import { DEFAULT_CLOUD_API_URL, HybridSyncEngine } from './sync/engine.mjs'
+import { printRawReceipt, printRawTestReceipt } from './windowsRawPrinter.mjs'
 import { listOutboxSummary, retryFailedOutboxEvents } from './sync/outbox.mjs'
 import { CloudRemoteSessionManager } from './sync/remote-pos-adapter.mjs'
 
@@ -269,6 +270,116 @@ function registerIpc() {
     return appZoomFactor
   })
   ipcMain.handle('desktop-get-zoom', () => appZoomFactor)
+  ipcMain.handle('printer:get-list', async () => {
+    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) return []
+    try {
+      if (typeof mainWindow.webContents.getPrintersAsync === 'function') {
+        return await mainWindow.webContents.getPrintersAsync()
+      }
+      const legacy = (mainWindow.webContents as unknown as { getPrinters?: () => unknown[] }).getPrinters
+      return typeof legacy === 'function' ? legacy() : []
+    } catch {
+      return []
+    }
+  })
+  ipcMain.handle('printer:raw-test', async (_event, payload: { printerName?: string } = {}) => {
+    const printerName = String(payload?.printerName || '').trim()
+    if (!printerName) return { success: false, reason: 'Printer name is required' }
+    try {
+      const output = await printRawTestReceipt(printerName)
+      return { success: true, printerName, output }
+    } catch (error) {
+      return { success: false, printerName, reason: error instanceof Error ? error.message : 'Raw printer test failed' }
+    }
+  })
+  ipcMain.handle('printer:print-raw', async (_event, payload: Record<string, unknown> = {}) => {
+    const content = String(payload?.content || '')
+    const printerName = String(payload?.printerName || '').trim()
+    const paperSize = payload?.paperSize === '80mm' ? '80mm' : '58mm'
+    const autoPrint = payload?.autoPrint !== false
+    const logoDataUrl = typeof payload?.logoDataUrl === 'string' ? payload.logoDataUrl : ''
+    const showLogoOnReceipt = payload?.showLogoOnReceipt !== false
+    if (!content || !autoPrint) {
+      return { success: false, reason: 'Receipt content unavailable or auto print disabled' }
+    }
+    try {
+      let logoBitmap: { data: Buffer; width: number; height: number } | null = null
+      if (showLogoOnReceipt && logoDataUrl.startsWith('data:image/')) {
+        try {
+          const image = nativeImage.createFromDataURL(logoDataUrl)
+          if (!image.isEmpty()) {
+            const { width, height } = image.getSize()
+            const maxWidth = (paperSize === '80mm' ? 42 : 32) * 12
+            const scale = Math.min(maxWidth / width, 260 / height)
+            const resized = image.resize({
+              width: Math.max(1, Math.round(width * scale)),
+              height: Math.max(1, Math.round(height * scale)),
+              quality: 'best',
+            })
+            const size = resized.getSize()
+            logoBitmap = { data: resized.toBitmap(), ...size }
+          }
+        } catch {
+          // Ignore invalid logo and print text receipt
+        }
+      }
+      const output = await printRawReceipt(printerName, content, paperSize, logoBitmap)
+      return { success: true, printerName, paperSize, output }
+    } catch (error) {
+      return { success: false, printerName, paperSize, reason: error instanceof Error ? error.message : 'Raw print failed' }
+    }
+  })
+  ipcMain.handle('printer:print-receipt', async (_event, payload: Record<string, unknown> = {}) => {
+    const content = String(payload?.content || '')
+    const printerName = String(payload?.printerName || '').trim()
+    const paperSize = payload?.paperSize === '80mm' ? '80mm' : '58mm'
+    const autoPrint = payload?.autoPrint !== false
+    const diagnostic = payload?.diagnostic === true
+    const logoDataUrl = typeof payload?.logoDataUrl === 'string' ? payload.logoDataUrl : ''
+    const printContent = diagnostic ? 'TEST RECEIPT\nLine 1\nLine 2\n1234567890' : content
+    if (!printContent || !autoPrint) {
+      return { success: false, reason: 'Receipt content unavailable or auto print disabled' }
+    }
+    const printWindow = new BrowserWindow({
+      show: diagnostic,
+      width: 400,
+      height: 800,
+      autoHideMenuBar: true,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    })
+    const pageWidth = paperSize === '80mm' ? '80mm' : '58mm'
+    const pageSize = paperSize === '80mm' ? 'auto' : pageWidth
+    const safeLogoDataUrl = /^data:image\/(?:png|jpe?g|webp);base64,/i.test(logoDataUrl) ? logoDataUrl : ''
+    const logoMarkup = safeLogoDataUrl ? `<img class="receipt-logo" src="${safeLogoDataUrl}" alt="Receipt logo">` : ''
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 12px; font-family: monospace; font-size: 12px; line-height: 1.5; width: ${pageWidth}; }
+      .receipt-logo { display: block; max-width: 100%; max-height: 220px; object-fit: contain; margin: 0 auto 8px; }
+      pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+      @page { size: ${pageSize}; margin: 0; }
+    </style></head><body>${logoMarkup}<pre>${String(printContent).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`
+    try {
+      await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      await printWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+      const options: Electron.WebContentsPrintOptions = {
+        silent: true,
+        printBackground: true,
+        deviceName: printerName || undefined,
+        margins: { marginType: 'none' },
+      }
+      await new Promise<void>((resolve, reject) => {
+        printWindow.webContents.print(options, (success, failureReason) => {
+          if (success) resolve()
+          else reject(new Error(failureReason || 'Printer did not accept the receipt'))
+        })
+      })
+      return { success: true, printerName: printerName || 'default', paperSize }
+    } catch (error) {
+      return { success: false, reason: error instanceof Error ? error.message : 'Receipt print failed', printerName: printerName || 'default', paperSize }
+    } finally {
+      if (!printWindow.isDestroyed()) printWindow.close()
+    }
+  })
   handle('licensing:status', () => licensing!.status())
   handle('licensing:activate', (_event, key) => licensing!.activate(key))
   handle('licensing:refresh', () => licensing!.refresh())
@@ -331,7 +442,7 @@ function registerIpc() {
   handle('expenses:list', (_event, query) => database!.accounts.expenses(query as ExpenseQuery))
   handle('expenses:post', (_event, request) => database!.accounts.postExpense(request as ExpensePostRequest))
   handle('expenses:reverse', (_event, request) => database!.accounts.reverseExpense(request as ExpenseReverseRequest))
-  handle('cash:get-snapshot', (_event, branchId) => database!.cash.snapshot(requiredId(branchId), auth!.current()!.role === 'Cashier' ? auth!.current()!.userId : undefined))
+  handle('cash:get-snapshot', (_event, branchId, range) => database!.cash.snapshot(requiredId(branchId), auth!.current()!.role === 'Cashier' ? auth!.current()!.userId : undefined, range as CashHistoryQuery | undefined))
   handle('cash:close-shift', (_event, request) => database!.cash.close(request as CashCloseRequest))
   handle('cash:move', (_event, request) => database!.cash.move(request as CashMoveRequest))
   handle('cash:force-close', (_event, request) => database!.cash.forceClose(request as CashForceCloseRequest))

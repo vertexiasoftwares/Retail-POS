@@ -10,6 +10,7 @@ import type {
   PosProduct,
 } from '../../types/desktop-api'
 import { useOperationIdentity } from '../../shared/hooks/useOperationIdentity'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import { notifyRetailDataChanged } from '../../services/retail-events'
 import { getPosSettings, usePosSettings } from '../../shared/settings/posSettings'
 
@@ -274,6 +275,35 @@ export function usePos() {
       window.vertexia!.pos.completeSale({ ...request, operationId: saleOperation.idFor(request) })
     )
     if (!result) return
+    const savedSettings = getPosSettings()
+    if (savedSettings.autoPrintAfterSale) {
+      void printThermalReceipt({
+        type: 'Sale',
+        manual: false,
+        receipt: {
+          storeName: data.businessName,
+          branchName: data.branchName,
+          invoiceNumber: result.invoiceNumber,
+          date: new Date().toLocaleString('en-PK'),
+          cashierName: data.userName,
+          customerName: trimmedName || 'Walk-in Customer',
+          customerPhone: trimmedPhone || undefined,
+          items: cart.map(line => ({
+            name: line.name,
+            quantity: line.quantityInCartMilli / 1000,
+            unitPriceRupees: line.sellingPricePaisa / 100,
+            discountRupees: lineDiscount(line) / 100,
+            lineTotalRupees: lineTotal(line) / 100,
+          })),
+          subtotalRupees: subtotalPaisa / 100,
+          discountRupees: discountPaisa / 100,
+          totalRupees: totalPaisa / 100,
+          cashReceivedRupees: effectiveCashReceivedPaisa / 100,
+          changeRupees: Math.max(0, effectiveCashReceivedPaisa - totalPaisa) / 100,
+          paymentMethod,
+        },
+      })
+    }
     saleOperation.reset()
     notifyRetailDataChanged()
     setBillPreview(null)

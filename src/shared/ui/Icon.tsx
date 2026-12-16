@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type IconName = 'home' | 'store' | 'sale' | 'history' | 'returnOrder' | 'box' | 'inventory' | 'cart' | 'users' | 'supplier' | 'cash' | 'expense' | 'report' | 'settings' | 'user' | 'menu' | 'search' | 'bell' | 'chevron' | 'calendar' | 'clock' | 'chart' | 'bolt' | 'wallet' | 'plus' | 'arrow' | 'warning' | 'crown' | 'receipt' | 'check' | 'money' | 'lock' | 'unlock' | 'logout' | 'key' | 'shieldCheck' | 'eye' | 'eyeOff' | 'copy' | 'phone' | 'mail' | 'download' | 'upload' | 'refresh' | 'mapPin' | 'minus' | 'square' | 'close' | 'maximize' | 'minimize' | 'info' | 'barcode' | 'edit' | 'trash' | 'moreHorizontal' | 'userPlus' | 'ban'
+export type IconName = 'home' | 'store' | 'sale' | 'history' | 'returnOrder' | 'box' | 'inventory' | 'cart' | 'users' | 'supplier' | 'cash' | 'expense' | 'report' | 'settings' | 'user' | 'menu' | 'search' | 'bell' | 'chevron' | 'calendar' | 'clock' | 'chart' | 'bolt' | 'wallet' | 'plus' | 'arrow' | 'warning' | 'crown' | 'receipt' | 'check' | 'money' | 'lock' | 'unlock' | 'logout' | 'key' | 'shieldCheck' | 'eye' | 'eyeOff' | 'copy' | 'phone' | 'mail' | 'download' | 'upload' | 'refresh' | 'mapPin' | 'minus' | 'square' | 'close' | 'maximize' | 'minimize' | 'info' | 'barcode' | 'edit' | 'trash' | 'moreHorizontal' | 'userPlus' | 'ban' | 'excel'
 const paths: Record<IconName, ReactNode> = {
   minus: <path d="M5 12h14" />,
   square: <rect width="16" height="16" x="4" y="4" rx="2" />,
@@ -59,6 +59,17 @@ const paths: Record<IconName, ReactNode> = {
   moreHorizontal: <><circle cx="5" cy="12" r="1.5" fill="currentColor" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /><circle cx="19" cy="12" r="1.5" fill="currentColor" /></>,
   userPlus: <><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><path d="M20 8v6M23 11h-6" /></>,
   ban: <><circle cx="12" cy="12" r="9" /><path d="m4.93 4.93 14.14 14.14" /></>,
+  excel: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></>,
+}
+export function ExcelIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z" fill="#ecfdf5" stroke="#16a34a" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M14 2v5h5" stroke="#16a34a" strokeWidth="1.8" strokeLinejoin="round" />
+      <rect x="2" y="8.5" width="11" height="10" rx="2" fill="#16a34a" />
+      <path d="m5.2 11.2 4.6 4.6m0-4.6-4.6 4.6" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
 }
 export function Icon({ name, size = 20, className = '' }: { name: IconName; size?: number; className?: string }) {
   return <svg className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>

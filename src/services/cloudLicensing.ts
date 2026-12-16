@@ -206,52 +206,36 @@ export async function fetchCloudLicenseStatus(): Promise<CloudLicenseStatusOutpu
   }
 }
 
+const REGISTRATION_SYNC_ERROR_KEY = 'vertexiaRegistrationSyncError'
+
+export function getRegistrationSyncError(): string {
+  try { return localStorage.getItem(REGISTRATION_SYNC_ERROR_KEY) || '' } catch { return '' }
+}
+
 export async function registerRetailBusiness(input: CloudRegistrationInput): Promise<any> {
   storeRegistration(input)
-
-  let registeredOnline = false
-  let lastError: any = null
-
-  // 1. First attempt via Electron main process if running on desktop
-  if (window.vertexia?.cloudLicense) {
-    try {
-      const res = await window.vertexia.cloudLicense.register(input)
-      registeredOnline = true
-      window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
-      return res
-    } catch (err: any) {
-      lastError = err
-      console.warn('Electron cloud registration attempt:', err.message)
-    }
-  }
-
-  // 2. Direct WebCrypto fetch to Supabase (works in browser & desktop)
   try {
-    const cloudRes = await postDirectCloudApi('register', {
-      businessId: input.businessId,
-      businessName: input.businessName,
-      ownerName: input.ownerName,
-      phone: input.phone,
-      email: input.email || '',
-      city: input.city,
-      businessType: input.businessType || 'Retail Mart / POS',
-      product: 'retail-pos',
-    })
-    registeredOnline = true
+    // Registration and activation must use the same server/device identity.
+    const result = window.vertexia?.cloudLicense
+      ? await window.vertexia.cloudLicense.register(input)
+      : await postDirectCloudApi('register', {
+          businessId: input.businessId,
+          businessName: input.businessName,
+          ownerName: input.ownerName,
+          phone: input.phone,
+          email: input.email || '',
+          city: input.city,
+          businessType: input.businessType || 'Retail Mart / POS',
+          product: 'retail-pos',
+        })
+    localStorage.removeItem(REGISTRATION_SYNC_ERROR_KEY)
     window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
-    return cloudRes
+    return result
   } catch (err: any) {
-    console.error('Direct cloud registration failed:', err)
-    if (!registeredOnline && lastError) {
-      throw lastError
-    }
-    if (!registeredOnline) {
-      throw err
-    }
+    const message = `Store saved on this PC, but company registration failed: ${err?.message || 'Check your internet connection.'} Use Send Registration to Company to retry.`
+    try { localStorage.setItem(REGISTRATION_SYNC_ERROR_KEY, message) } catch {}
+    throw err
   }
-
-  window.dispatchEvent(new CustomEvent('vertexia:license-changed'))
-  return { success: true, businessId: input.businessId }
 }
 
 export async function activateRetailLicense(key: string, businessId?: string): Promise<CloudLicenseStatusOutput> {

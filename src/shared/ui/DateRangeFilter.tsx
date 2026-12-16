@@ -19,7 +19,7 @@ const DATE_OPTIONS = [
   { value: 'custom', label: 'Custom Date…' },
 ]
 
-function getPresetDates(preset: DateFilterPreset): { startDate: string; endDate: string; label: string } {
+export function getPresetDates(preset: DateFilterPreset): { startDate: string; endDate: string; label: string } {
   const now = new Date()
   const format = (d: Date) => {
     const year = d.getFullYear()
@@ -85,6 +85,7 @@ export function DateRangeFilter({
   }
 
   const handleCustomApply = () => {
+    if (!customStart || !customEnd || customStart > customEnd) return
     setEditingCustom(false)
     setInternalPreset('custom')
     onChange?.({
@@ -125,6 +126,8 @@ export function DateRangeFilter({
         >
           <input
             type="date"
+            aria-label="Start date"
+            max={customEnd || undefined}
             value={customStart}
             onChange={e => setCustomStart(e.target.value)}
             style={{ border: 0, outline: 0, fontSize: 13, color: '#1e293b', background: 'transparent' }}
@@ -132,6 +135,8 @@ export function DateRangeFilter({
           <span style={{ color: '#94a3b8', fontSize: 12.5 }}>to</span>
           <input
             type="date"
+            aria-label="End date"
+            min={customStart || undefined}
             value={customEnd}
             onChange={e => setCustomEnd(e.target.value)}
             style={{ border: 0, outline: 0, fontSize: 13, color: '#1e293b', background: 'transparent' }}
@@ -139,6 +144,7 @@ export function DateRangeFilter({
           <button
             type="button"
             onClick={handleCustomApply}
+            disabled={!customStart || !customEnd || customStart > customEnd}
             style={{
               background: '#5E0CF3',
               color: '#fff',

@@ -109,11 +109,14 @@ test('Main PC HMAC product push reaches dedicated MongoDB database, deduplicates
   assert.equal(listed.products[0].quantity_milli, 24000)
 
   // Verify RemotePosAdapter products:list returns categories, brands, and mapped products without throwing.
-  const adapter = new CloudRemoteSessionManager('https://cloud.example.test', async (url) => {
-    if (String(url).includes('/api/v1/pos/products')) {
-      return new Response(JSON.stringify(listed), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
-    return new Response(JSON.stringify({}), { status: 404 })
+  const adapter = new CloudRemoteSessionManager({
+    cloudUrl: 'https://cloud.example.test',
+    fetchImpl: async (url) => {
+      if (String(url).includes('/api/v1/pos/products')) {
+        return new Response(JSON.stringify(listed), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({}), { status: 404 })
+    },
   })
   adapter.state = {
     cloudUrl: 'https://cloud.example.test',

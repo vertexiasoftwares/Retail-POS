@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { CustomSelect } from '../../shared/ui/CustomSelect'
-import { Icon, type IconName } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon, type IconName } from '../../shared/ui/Icon'
 import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { useRetailData } from '../../app/data/useRetailData'
 import { useOperationIdentity } from '../../shared/hooks/useOperationIdentity'
@@ -204,10 +204,7 @@ function SuppliersTable({
             marginLeft: 'auto',
           }}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"/>
-            <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-          </svg>
+          <ExcelIcon />
           <span>Export Excel</span>
         </button>
         <button

@@ -11,11 +11,12 @@ type Props = {
   onSearch: (value: string) => void
   onSearchEnter: () => void
   onScan: () => void
+  onOpenHeld?: () => void
   onNavigate?: (page: string) => void
 }
 
 export const PosHeader = forwardRef<HTMLInputElement, Props>(function PosHeader(
-  { data, search, onSearch, onSearchEnter, onScan, onNavigate },
+  { data, search, onSearch, onSearchEnter, onScan, onOpenHeld, onNavigate },
   ref
 ) {
   return (
@@ -37,6 +38,17 @@ export const PosHeader = forwardRef<HTMLInputElement, Props>(function PosHeader(
       <button className="scan-button" onClick={onScan}>
         <Icon name="barcode" size={18} />Scan
       </button>
+      {onOpenHeld && (
+        <button
+          type="button"
+          className="held-count"
+          onClick={onOpenHeld}
+          title="View & resume held bills"
+        >
+          <Icon name="clock" size={15} />
+          <b>Held Bills ({data?.heldSales?.length ?? 0})</b>
+        </button>
+      )}
       <div className="topbar-right" style={{ marginLeft: 'auto' }}>
         <NotificationCenter onNavigate={onNavigate} />
         <div className="store-switcher">

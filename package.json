@@ -12,7 +12,7 @@
     "build": "tsc -b && vite build && npm run build:electron && npm run build:server && npm run build:cloud",
     "build:remote": "tsc -p remote-owner/tsconfig.json --noEmit && vite build --config remote-owner/vite.config.ts",
     "preview:remote": "vite preview --config remote-owner/vite.config.ts",
-    "build:electron": "node -e \"require('node:fs').rmSync('electron-dist',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json",
+    "build:electron": "node -e \"require('node:fs').rmSync('electron-dist',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json && node -e \"require('node:fs').copyFileSync('electron/windowsRawPrinter.ps1','electron-dist/electron/windowsRawPrinter.ps1')\"",
     "build:cloud": "node -e \"require('node:fs').rmSync('cloud-dist',{recursive:true,force:true})\" && tsc -p cloud-server/tsconfig.json",
     "build:cloud-pg": "node -e \"require('node:fs').rmSync('cloud-pg-dist',{recursive:true,force:true})\" && tsc -p cloud-pg/tsconfig.json && node -e \"const fs=require('node:fs');fs.mkdirSync('cloud-pg-dist/cloud-pg/migrations',{recursive:true});for(const f of fs.readdirSync('cloud-pg/migrations'))if(f.endsWith('.sql'))fs.copyFileSync('cloud-pg/migrations/'+f,'cloud-pg-dist/cloud-pg/migrations/'+f);if(fs.existsSync('cloud-pg/certs')){fs.mkdirSync('cloud-pg-dist/cloud-pg/certs',{recursive:true});for(const f of fs.readdirSync('cloud-pg/certs'))if(f.endsWith('.crt'))fs.copyFileSync('cloud-pg/certs/'+f,'cloud-pg-dist/cloud-pg/certs/'+f)}\"",
     "build:vercel-api": "tsc -p cloud-mongo/tsconfig.vercel.json",
@@ -38,7 +38,7 @@
     "test:desktop:retail": "npm run build && node scripts/smoke-retail.mjs",
     "test:auth": "npm run build:electron && node --test tests/auth.database.test.mjs",
     "test:desktop:auth": "npm run build && node scripts/smoke-retail.mjs --auth",
-    "test:cash": "npm run build:electron && node --test tests/cash.database.test.mjs",
+    "test:cash": "npm run build:electron && npm run build:server && node --test tests/cash.database.test.mjs tests/cash-history.database.test.mjs tests/cash-shifts-feature.test.mjs tests/cash-history.server.test.mjs tests/cash-export.test.mjs",
     "test:backup": "npm run build:electron && node --test tests/backup.database.test.mjs",
     "test:desktop:recovery": "npm run build && node scripts/smoke-retail.mjs --recovery",
     "test:accounts": "npm run build:electron && node --test tests/accounts.database.test.mjs",
@@ -60,7 +60,7 @@
     "test:desktop:agency:local": "npm run build:electron && node scripts/smoke-agency.mjs --local-setup",
     "build:server": "tsc -p server/tsconfig.json",
     "start:server": "npm run build:server && node server-dist/server/index.mjs",
-    "test:server": "npm run build:server && node --test tests/server.test.mjs"
+    "test:server": "npm run build:server && node --test tests/server.test.mjs tests/standalone-licensing.test.mjs tests/registration-delivery.test.mjs tests/static-assets.server.test.mjs"
   },
   "dependencies": {
     "@fastify/static": "^10.1.12",

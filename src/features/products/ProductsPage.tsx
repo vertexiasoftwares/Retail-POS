@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import JsBarcode from 'jsbarcode'
-import { Icon } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon } from '../../shared/ui/Icon'
 import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { PosProductVisual } from '../../shared/ui/ProductVisual'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
@@ -1089,10 +1089,7 @@ function ProductsScreen({ controller }: { controller: ProductsController }) {
                   boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
                 }}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="2"/>
-                  <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-                </svg>
+                <ExcelIcon />
                 <span>Export Excel</span>
               </button>
               <button

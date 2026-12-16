@@ -1,4 +1,5 @@
-import { createServer, getDefaultDatabasePath } from './server.mjs'
+import { getDefaultDatabasePath } from './server.mjs'
+import { createStandaloneServer } from './standalone.mjs'
 
 async function main() {
   const port = Number(process.env.PORT) || 8080
@@ -8,10 +9,10 @@ async function main() {
   console.log(`[Vertexia Server] Initializing on ${host}:${port}...`)
   console.log(`[Vertexia Server] Database path: ${databasePath}`)
 
-  let server: Awaited<ReturnType<typeof createServer>> | null = null
+  let server: Awaited<ReturnType<typeof createStandaloneServer>> | null = null
 
   try {
-    server = await createServer({ port, host, databasePath })
+    server = await createStandaloneServer({ port, host, databasePath })
     const url = await server.start()
     console.log(`[Vertexia Server] Server is online at ${url}`)
     console.log(`[Vertexia Server] Local browser URL: http://localhost:${port}/`)

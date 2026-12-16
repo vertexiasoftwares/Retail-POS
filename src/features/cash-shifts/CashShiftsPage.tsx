@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useAuth } from '../../app/auth/useAuth'
 import { useOperationIdentity } from '../../shared/hooks/useOperationIdentity'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
 import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { TopNavHeader } from '../../shared/layout/TopNavHeader'
-import { DateRangeFilter } from '../../shared/ui/DateRangeFilter'
+import { DateRangeFilter, getPresetDates, type DateRange } from '../../shared/ui/DateRangeFilter'
+import { ExportDropdown } from '../../shared/ui/ExportDropdown'
+import { cashExportPayload } from './cashExport'
 import { Icon } from '../../shared/ui/Icon'
 import { triggerRefreshShimmer } from '../../services/retail-events'
 import { getPosSettings } from '../../shared/settings/posSettings'
@@ -52,11 +55,14 @@ function amount(value: string) {
 }
 
 export default function CashShiftsPage(props: PageProps) {
-  const { session } = useAuth()
+  const { session, can } = useAuth()
   const branchId = session!.branchId
 
   const [data, setData] = useState<CashSnapshot | null>(null)
   const [activeTab, setActiveTab] = useState<'active' | 'history' | 'transactions'>('active')
+  const [dateRange, setDateRange] = useState<DateRange>(() => ({ preset: 'today', ...getPresetDates('today') }))
+  const [loading, setLoading] = useState(true)
+  const refreshSequence = useRef(0)
 
   // Modals state
   const [showOpenModal, setShowOpenModal] = useState(false)
@@ -66,6 +72,7 @@ export default function CashShiftsPage(props: PageProps) {
   const [forceCloseShiftId, setForceCloseShiftId] = useState<string | null>(null)
   const [forceCloseReason, setForceCloseReason] = useState('')
   const [actionMenuId, setActionMenuId] = useState<string | null>(null)
+  const [movementMenuPosition, setMovementMenuPosition] = useState({ left: 0, top: 0 })
   const [selectedMovement, setSelectedMovement] = useState<CashSnapshot['movements'][number] | null>(null)
 
   useEscapeKey(() => {
@@ -119,7 +126,13 @@ export default function CashShiftsPage(props: PageProps) {
     if (!actionMenuId) return
     const closeMenu = () => setActionMenuId(null)
     window.addEventListener('click', closeMenu)
-    return () => window.removeEventListener('click', closeMenu)
+    window.addEventListener('resize', closeMenu)
+    window.addEventListener('scroll', closeMenu, true)
+    return () => {
+      window.removeEventListener('click', closeMenu)
+      window.removeEventListener('resize', closeMenu)
+      window.removeEventListener('scroll', closeMenu, true)
+    }
   }, [actionMenuId])
 
   const formatMovementDescription = (row: CashSnapshot['movements'][number]) => {
@@ -130,8 +143,15 @@ export default function CashShiftsPage(props: PageProps) {
   }
 
   const refresh = useCallback(async () => {
-    setData(await window.vertexia!.cash.getSnapshot(branchId))
-  }, [branchId])
+    const sequence = ++refreshSequence.current
+    setLoading(true)
+    try {
+      const snapshot = await window.vertexia!.cash.getSnapshot(branchId, { dateFrom: dateRange.startDate, dateTo: dateRange.endDate })
+      if (sequence === refreshSequence.current) setData(snapshot)
+    } finally {
+      if (sequence === refreshSequence.current) setLoading(false)
+    }
+  }, [branchId, dateRange.startDate, dateRange.endDate])
 
   useEffect(() => {
     const load = () => {
@@ -142,6 +162,7 @@ export default function CashShiftsPage(props: PageProps) {
     window.addEventListener('focus', load)
     return () => {
       window.clearTimeout(timer)
+      refreshSequence.current++
       window.removeEventListener('vertexia:retail-data-changed', load)
       window.removeEventListener('focus', load)
     }
@@ -164,6 +185,14 @@ export default function CashShiftsPage(props: PageProps) {
   }
 
   const shift = data?.activeShift
+  const historyMatchesRange = data?.history?.dateFrom === dateRange.startDate && data?.history?.dateTo === dateRange.endDate
+  const historyShifts = historyMatchesRange ? data!.history!.shifts : []
+  const historyMovements = historyMatchesRange ? data!.history!.movements : []
+  const periodLabel = `${dateRange.label} (${dateRange.startDate} to ${dateRange.endDate})`
+  const totals = historyMovements.reduce((result, movement) => {
+    result[movement.direction] += movement.amountPaisa
+    return result
+  }, { in: 0, out: 0 })
 
   // Computed Stats - Connected strictly to real shift data, 0 when no active shift
   const openingCashPaisa = shift ? shift.openingCashPaisa : 0
@@ -302,7 +331,15 @@ export default function CashShiftsPage(props: PageProps) {
             </div>
           </div>
           <div className="medkit-banner-actions">
-            <DateRangeFilter />
+            <DateRangeFilter value={dateRange} onChange={range => {
+              setError('')
+              setDateRange(range)
+              if (activeTab === 'active') setActiveTab('transactions')
+            }} />
+            <ExportDropdown
+              disabled={busy || loading || !data || !can('data.export') || (activeTab !== 'active' && !historyMatchesRange)}
+              data={() => cashExportPayload(data!, activeTab, session!.businessName, periodLabel)}
+            />
             {!shift ? (
               <button
                 type="button"
@@ -333,6 +370,7 @@ export default function CashShiftsPage(props: PageProps) {
                   setShowCloseModal(true)
                 }}
                 className="medkit-btn-primary bg-emerald-600 hover:bg-emerald-700"
+                style={{ color: '#ffffff' }}
               >
                 Close Shift
               </button>
@@ -469,6 +507,7 @@ export default function CashShiftsPage(props: PageProps) {
         </div>
 
         {/* Two-Column Layout */}
+        {loading && <p className="mb-3 text-sm text-slate-500" role="status">Loading cash and shift records…</p>}
         <div className="medkit-two-col-layout">
           {/* Left Column (~65% width) */}
           <div className="flex flex-col gap-5">
@@ -581,7 +620,14 @@ export default function CashShiftsPage(props: PageProps) {
                             >
                               <button
                                 type="button"
-                                onClick={() => setActionMenuId(menuOpen ? null : row.id)}
+                                onClick={event => {
+                                  const bounds = event.currentTarget.getBoundingClientRect()
+                                  setMovementMenuPosition({
+                                    left: Math.max(12, Math.min(window.innerWidth - 204, bounds.right - 192)),
+                                    top: bounds.bottom + 170 < window.innerHeight ? bounds.bottom + 6 : Math.max(12, bounds.top - 166),
+                                  })
+                                  setActionMenuId(menuOpen ? null : row.id)
+                                }}
                                 aria-expanded={menuOpen}
                                 aria-label={`Transaction options for ${friendlyDescription}`}
                                 className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
@@ -589,9 +635,10 @@ export default function CashShiftsPage(props: PageProps) {
                               >
                                 ···
                               </button>
-                              {menuOpen && (
+                              {menuOpen && createPortal(
                                 <div
-                                  className={`absolute right-2 ${idx >= 5 ? 'bottom-9' : 'top-9'} z-50 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 text-left text-sm`}
+                                  className="pos-soft-menu w-48 bg-white rounded-xl border border-slate-200 py-1.5 text-left text-sm"
+                                  style={{ position: 'fixed', zIndex: 100000, ...movementMenuPosition, maxHeight: 'min(230px, calc(100vh - 24px))', overflowY: 'auto' }}
                                   onClick={e => e.stopPropagation()}
                                 >
                                   <button
@@ -678,7 +725,7 @@ export default function CashShiftsPage(props: PageProps) {
                                       <Icon name="users" size={15} /> Open Customers
                                     </button>
                                   )}
-                                </div>
+                                </div>, document.body
                               )}
                             </td>
                           </tr>
@@ -700,7 +747,7 @@ export default function CashShiftsPage(props: PageProps) {
             {activeTab === 'history' && (
               <div className="medkit-card">
                 <div className="medkit-card-header">
-                  <h2>Shift History</h2>
+                  <div><h2>Shift History</h2><p className="mt-1 text-xs text-slate-500">{periodLabel} · Shifts opened in this period · {historyShifts.length} records</p></div>
                 </div>
                 <div className="medkit-table-wrap">
                   <table className="medkit-table">
@@ -717,7 +764,7 @@ export default function CashShiftsPage(props: PageProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {data?.shifts?.map(s => (
+                      {historyShifts.map(s => (
                         <tr key={s.id}>
                           <td className="text-xs">{new Date(s.openedAt).toLocaleString()}</td>
                           <td className="font-semibold text-xs text-slate-800">{s.cashierName}</td>
@@ -745,10 +792,10 @@ export default function CashShiftsPage(props: PageProps) {
                           </td>
                         </tr>
                       ))}
-                      {(!data?.shifts || data.shifts.length === 0) && (
+                      {!loading && historyShifts.length === 0 && (
                         <tr>
                           <td colSpan={8} className="py-6 text-center text-slate-400 text-sm">
-                            No shifts recorded yet.
+                            No shifts opened in the selected date range.
                           </td>
                         </tr>
                       )}
@@ -761,7 +808,7 @@ export default function CashShiftsPage(props: PageProps) {
             {activeTab === 'transactions' && (
               <div className="medkit-card">
                 <div className="medkit-card-header">
-                  <h2>All Cash Drawer Transactions</h2>
+                  <div><h2>Cash Transactions</h2><p className="mt-1 text-xs text-slate-500">{periodLabel} · {historyMovements.length} records</p><p className="mt-1 text-xs text-slate-600">Cash In: {money(totals.in)} · Cash Out: {money(totals.out)} · Net: {money(totals.in - totals.out)}</p></div>
                 </div>
                 <div className="medkit-table-wrap">
                   <table className="medkit-table">
@@ -775,7 +822,7 @@ export default function CashShiftsPage(props: PageProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {data?.movements?.map(m => {
+                      {historyMovements.map(m => {
                         const friendlyDesc = formatMovementDescription(m)
                         return (
                         <tr key={m.id}>
@@ -793,6 +840,7 @@ export default function CashShiftsPage(props: PageProps) {
                         </tr>
                         )
                       })}
+                      {!loading && historyMovements.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-slate-400 text-sm">No cash transactions in the selected date range.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -824,8 +872,9 @@ export default function CashShiftsPage(props: PageProps) {
                       setShowCloseModal(true)
                     }}
                     className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition-all cursor-pointer"
+                    style={{ color: '#ffffff' }}
                   >
-                    <span>⏹</span> Close Shift
+                    <Icon name="square" size={16} /> <span style={{ color: '#ffffff' }}>Close Shift</span>
                   </button>
                 ) : (
                   <button

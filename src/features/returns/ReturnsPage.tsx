@@ -8,7 +8,8 @@ import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { TopNavHeader } from '../../shared/layout/TopNavHeader'
 import { CustomSelect } from '../../shared/ui/CustomSelect'
 import { DateRangeFilter, type DateRange } from '../../shared/ui/DateRangeFilter'
-import { Icon } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon } from '../../shared/ui/Icon'
+import { printThermalReceipt } from '../../shared/utils/thermalPrinter'
 import { exportToExcel } from '../../shared/utils/exportUtils'
 import type {
   PosCustomer,
@@ -1161,19 +1162,7 @@ export default function ReturnsPage(props: PageProps) {
                   cursor: 'pointer',
                 }}
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#16a34a"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
-                </svg>
+                <ExcelIcon />
                 <span>Export Excel</span>
               </button>
             )}
@@ -1338,7 +1327,33 @@ export default function ReturnsPage(props: PageProps) {
               <p className="text-slate-500">Note / Reason: {slipModal.reason || '—'}</p>
             </div>
             <div className="medkit-modal-footer">
-              <button type="button" onClick={() => window.print()} className="medkit-btn-outline">
+              <button
+                type="button"
+                onClick={() => {
+                  void printThermalReceipt({
+                    type: 'Return',
+                    manual: true,
+                    receipt: {
+                      returnNumber: slipModal.returnNumber,
+                      invoiceNumber: slipModal.invoiceNumber ?? undefined,
+                      date: new Date(slipModal.occurredAt).toLocaleString('en-PK'),
+                      cashierName: slipModal.cashierName,
+                      customerName: 'Return Customer',
+                      items: slipModal.items.map(item => ({
+                        name: item.productName,
+                        quantity: item.quantityMilli / 1000,
+                        unitPriceRupees: item.quantityMilli > 0 ? item.refundPaisa / 100 / (item.quantityMilli / 1000) : item.refundPaisa / 100,
+                        lineTotalRupees: item.refundPaisa / 100,
+                      })),
+                      subtotalRupees: slipModal.totalPaisa / 100,
+                      totalRupees: slipModal.totalPaisa / 100,
+                      paymentMethod: slipModal.refundMethod,
+                      reason: slipModal.reason ?? undefined,
+                    },
+                  })
+                }}
+                className="medkit-btn-outline"
+              >
                 Print Return Slip
               </button>
               <button type="button" onClick={() => setSlipModal(null)} className="medkit-btn-primary">

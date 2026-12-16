@@ -1,16 +1,39 @@
 import { useAuth } from '../../app/auth/useAuth'
 import { useCallback, useEffect, useState } from 'react'
+import { getPresetDates, type DateRange } from '../../shared/ui/DateRangeFilter'
 import type { DashboardChartPeriod, DashboardDateRange, DashboardSnapshot } from '../../types/desktop-api'
+
+function mapPresetToDashboardRange(range: DateRange): {
+  dateRange: DashboardDateRange
+  startDate: string
+  endDate: string
+  rangeLabel: string
+} {
+  const map: Record<DateRange['preset'], DashboardDateRange> = {
+    today: 'today',
+    yesterday: 'yesterday',
+    week: 'last_7_days',
+    month: 'this_month',
+    last_month: 'last_month',
+    custom: 'custom',
+  }
+  return {
+    dateRange: map[range.preset],
+    startDate: range.startDate,
+    endDate: range.endDate,
+    rangeLabel: range.label,
+  }
+}
 
 export function useDashboardData() {
   const { session, selectBranch } = useAuth()
   const branchId = session!.branchId
   const setBranchId = (id: string) => { void selectBranch(id) }
-  const [dateRange,setDateRange] = useState<DashboardDateRange>('today')
-  const [chartPeriod,setChartPeriod] = useState<DashboardChartPeriod>('7_days')
-  const [snapshot,setSnapshot] = useState<DashboardSnapshot | null>(null)
-  const [loading,setLoading] = useState(true)
-  const [error,setError] = useState('')
+  const [selectedRange, setSelectedRange] = useState<DateRange>(() => ({ preset: 'today', ...getPresetDates('today') }))
+  const [chartPeriod, setChartPeriod] = useState<DashboardChartPeriod>('7_days')
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const refresh = useCallback(async (quiet = false) => {
     if (!window.vertexia) {
@@ -20,7 +43,15 @@ export function useDashboardData() {
     }
     if (!quiet) setLoading(true)
     try {
-      const result = await window.vertexia.dashboard.getSnapshot({ branchId,dateRange,chartPeriod })
+      const mapped = mapPresetToDashboardRange(selectedRange)
+      const result = await window.vertexia.dashboard.getSnapshot({
+        branchId,
+        dateRange: mapped.dateRange,
+        chartPeriod,
+        startDate: mapped.startDate,
+        endDate: mapped.endDate,
+        rangeLabel: mapped.rangeLabel,
+      })
       setSnapshot(result)
       setError('')
     } catch (cause) {
@@ -28,24 +59,24 @@ export function useDashboardData() {
     } finally {
       setLoading(false)
     }
-  },[branchId,dateRange,chartPeriod])
+  }, [branchId, selectedRange, chartPeriod])
 
   useEffect(() => {
-    const task = window.setTimeout(() => void refresh(),0)
+    const task = window.setTimeout(() => void refresh(), 0)
     return () => window.clearTimeout(task)
-  },[refresh])
+  }, [refresh])
   useEffect(() => {
     const update = () => void refresh(true)
     const onVisibility = () => { if (document.visibilityState === 'visible') update() }
-    window.addEventListener('focus',update)
-    document.addEventListener('visibilitychange',onVisibility)
-    const timer = window.setInterval(update,60_000)
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', onVisibility)
+    const timer = window.setInterval(update, 60_000)
     return () => {
-      window.removeEventListener('focus',update)
-      document.removeEventListener('visibilitychange',onVisibility)
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', onVisibility)
       window.clearInterval(timer)
     }
-  },[refresh])
+  }, [refresh])
 
-  return { snapshot,loading,error,branchId,setBranchId,dateRange,setDateRange,chartPeriod,setChartPeriod,refresh }
+  return { snapshot, loading, error, branchId, setBranchId, selectedRange, setSelectedRange, chartPeriod, setChartPeriod, refresh }
 }

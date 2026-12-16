@@ -125,7 +125,7 @@ function BottomActions({
 
 function SalePanel({
   pos,
-  onHeld,
+  onHeld: _onHeld,
   onOpenShift,
 }: {
   pos: PosController
@@ -172,14 +172,10 @@ function SalePanel({
         <div>
           <h2>Current Sale</h2>
           <span>Items: {pos.cart.length}</span>
-          {Boolean(pos.data?.heldSales.length) && (
-            <button type="button" className="held-count" onClick={onHeld} title="View & resume held bills">
-              <Icon name="clock" size={14} />
-              <b>Held Bills ({pos.data!.heldSales.length})</b>
-            </button>
-          )}
         </div>
         <button
+          type="button"
+          className="sale-clear-btn"
           onClick={() => {
             if (pos.cart.length && window.confirm('Clear the current sale?')) {
               pos.clearCart()

@@ -275,15 +275,25 @@ function seedDatabase(db: DatabaseSync, now: Date, includeDemoData: boolean) {
   }
 }
 
-function resolveRange(today: string, range: DashboardDateRange) {
-  if (range === 'yesterday') {
+function resolveRange(today: string, query: DashboardQuery) {
+  const { dateRange, startDate, endDate, rangeLabel } = query
+  if (dateRange === 'yesterday') {
     const date = addDays(today, -1)
     return { start: date, end: date, previousStart: addDays(date, -1), previousEnd: addDays(date, -1), label: 'Yesterday', comparison: 'vs previous day' }
   }
-  if (range === 'this_week') {
+  if (dateRange === 'this_week') {
     const start = startOfWeek(today)
     const days = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${start}T12:00:00Z`)) / 86400000)
     return { start, end: today, previousStart: addDays(start, -(days + 1)), previousEnd: addDays(start, -1), label: 'This Week', comparison: 'vs previous period' }
+  }
+  if (dateRange === 'last_7_days' || dateRange === 'this_month' || dateRange === 'last_month' || dateRange === 'custom') {
+    const start = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : (dateRange === 'last_7_days' ? addDays(today, -6) : `${today.slice(0, 8)}01`)
+    const end = endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : today
+    const safeStart = start <= end ? start : end
+    const safeEnd = start <= end ? end : start
+    const days = Math.max(0, Math.round((Date.parse(`${safeEnd}T12:00:00Z`) - Date.parse(`${safeStart}T12:00:00Z`)) / 86400000))
+    const label = rangeLabel || (dateRange === 'last_7_days' ? 'Last 7 Days' : dateRange === 'this_month' ? 'This Month' : dateRange === 'last_month' ? 'Last Month' : `${safeStart} – ${safeEnd}`)
+    return { start: safeStart, end: safeEnd, previousStart: addDays(safeStart, -(days + 1)), previousEnd: addDays(safeStart, -1), label, comparison: 'vs previous period' }
   }
   return { start: today, end: today, previousStart: addDays(today, -1), previousEnd: addDays(today, -1), label: 'Today', comparison: 'vs yesterday' }
 }
@@ -351,7 +361,7 @@ export class VertexiaDatabase {
     const today = businessDate(this.now())
     const selectedBranch = this.connection.prepare('SELECT id FROM branches WHERE id=? AND is_active=1').get(query.branchId) as SqlRow | undefined
     const branchId = String(selectedBranch?.id ?? BRANCH_ID)
-    const range = resolveRange(today, query.dateRange)
+    const range = resolveRange(today, query)
     const saleFacts = `(SELECT branch_id,business_date,completed_at AS occurred_at,total_paisa AS amount,cost_paisa AS cost FROM sales WHERE status<>'voided'
       UNION ALL SELECT branch_id,date(occurred_at,'+5 hours'),occurred_at,-total_paisa,-cost_paisa FROM sale_returns
       UNION ALL SELECT branch_id,business_date,occurred_at,-total_paisa,-cost_paisa FROM manual_returns)`

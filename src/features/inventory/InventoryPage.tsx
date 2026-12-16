@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Icon, type IconName } from '../../shared/ui/Icon'
+import { Icon, ExcelIcon, type IconName } from '../../shared/ui/Icon'
 import { PageShell, type PageProps } from '../../shared/layout/PageShell'
 import { PosProductVisual } from '../../shared/ui/ProductVisual'
 import { useRetailData } from '../../app/data/useRetailData'
-import { useOperationIdentity } from '../../shared/hooks/useOperationIdentity'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
 import { RetailDataStatus } from '../../shared/ui/RetailDataStatus'
 import type { InventoryMovementRecord, ProductRecord } from '../products/products.types'
@@ -77,7 +76,7 @@ function InventoryStats({
 
 function InventoryTable({
   products,
-  onStockAdjustment,
+  onStockAdjustment: _onStockAdjustment,
   onNavigate,
 }: {
   products: ProductRecord[]
@@ -129,10 +128,7 @@ function InventoryTable({
               boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
             }}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2"/>
-              <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-            </svg>
+            <ExcelIcon />
             <span>Export Excel</span>
           </button>
           <button className="primary" onClick={() => onNavigate?.('Products')} style={{ color: '#ffffff' }}>
@@ -152,7 +148,10 @@ function InventoryTable({
             <Icon name="chevron" size={14} />
           </button>
         ))}
-        <button className="filter-button">≡ &nbsp; Filters</button>
+        <button type="button" className="filter-button">
+          <Icon name="menu" size={14} />
+          <span>Filters</span>
+        </button>
       </div>
       <div className="inventory-table-scroll">
         <table>
@@ -241,16 +240,6 @@ function InventoryTable({
                           type="button"
                           onClick={() => {
                             setActionMenuId(null)
-                            onStockAdjustment(product.id)
-                          }}
-                          className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
-                        >
-                          <Icon name="inventory" size={14} /> Stock Adjustment
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActionMenuId(null)
                             window.print()
                           }}
                           className="w-full px-3 py-2 text-slate-700 hover:bg-purple-50 hover:text-[#5E0CF3] flex items-center gap-2 font-medium"
@@ -291,6 +280,13 @@ function InventoryTable({
 }
 
 function StockMovementTable({ movements }: { movements: InventoryMovementRecord[] }) {
+  const [page, setPage] = useState(1)
+  const pageSize = 15
+  const pageCount = Math.max(1, Math.ceil(movements.length / pageSize))
+  const safePage = Math.min(page, pageCount)
+  const pagedMovements = movements.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const startIdx = (safePage - 1) * pageSize
+
   return (
     <section className="card inventory-table-card inventory-movement-card">
       <div className="inventory-table-heading">
@@ -331,10 +327,7 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
               boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
             }}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2"/>
-              <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-            </svg>
+            <ExcelIcon />
             <span>Export Excel</span>
           </button>
         </div>
@@ -353,9 +346,9 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
             </tr>
           </thead>
           <tbody>
-            {movements.map((movement, index) => (
+            {pagedMovements.map((movement, index) => (
               <tr key={movement.id}>
-                <td>{index + 1}</td>
+                <td>{startIdx + index + 1}</td>
                 <td>{new Date(movement.createdAt).toLocaleString('en-PK')}</td>
                 <td>
                   <strong>{movement.productName}</strong>
@@ -375,6 +368,24 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
         </table>
       </div>
       {!movements.length && <div className="inventory-empty">No stock movements recorded yet.</div>}
+      {movements.length > 0 && (
+        <div className="inventory-pagination">
+          <span>
+            Showing {startIdx + 1} to {Math.min(startIdx + pagedMovements.length, movements.length)} of {movements.length} movements
+          </span>
+          <div>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>
+              Previous
+            </button>
+            <button type="button" className="active">
+              {safePage} / {pageCount}
+            </button>
+            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))}>
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -536,20 +547,49 @@ function CategoryStockModal({
         }}
         onClick={e => e.stopPropagation()}
       >
-        <header className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <header
+          className="modal-header"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '18px 22px',
+            background: 'linear-gradient(135deg, #5e0cf3 0%, #7c3aed 100%)',
+            color: '#ffffff',
+          }}
+        >
           <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: 10, margin: 0, fontSize: 18, color: '#0f172a' }}>
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: 10, margin: 0, fontSize: 18, fontWeight: 700, color: '#ffffff' }}>
               <Icon name="chart" size={20} /> Category Stock Summary & Valuation
             </h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'rgba(255,255,255,0.85)' }}>
               Comprehensive inventory breakdown and stock valuation by category.
             </p>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close modal">✕</button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Close modal"
+            style={{
+              background: 'rgba(255,255,255,0.18)',
+              border: '1px solid rgba(255,255,255,0.28)',
+              color: '#ffffff',
+              width: 32,
+              height: 32,
+              borderRadius: 8,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
         </header>
 
         <div style={{ padding: '14px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: '#f8fafc' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 6, padding: '6px 12px', width: 280 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 8, padding: '7px 12px', width: 280 }}>
             <Icon name="search" size={16} />
             <input
               type="text"
@@ -567,20 +607,19 @@ function CategoryStockModal({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '7px 14px',
-                borderRadius: 6,
-                border: '1px solid #16a34a',
-                background: '#16a34a',
-                color: '#fff',
+                height: 36,
+                padding: '0 14px',
+                borderRadius: 8,
+                border: '1px solid #dce4ef',
+                background: '#ffffff',
+                color: '#1e293b',
                 fontSize: 13,
                 fontWeight: 600,
                 cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
               }}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
-              </svg>
+              <ExcelIcon />
               <span>Export Excel</span>
             </button>
             <button
@@ -681,110 +720,6 @@ function CategoryStockModal({
         </footer>
       </div>
     </div>
-  )
-}
-
-function StockAdjustmentPanel({ initialProductId }: { initialProductId?: string }) {
-  const { products, adjustStock, busy, loading, error } = useRetailData()
-  const operation = useOperationIdentity('stock-adjustment')
-  const [selectedProductId, setProductId] = useState(initialProductId || '')
-  const productId = selectedProductId || products.find(item => item.status === 'active')?.id || ''
-  const [direction, setDirection] = useState<'increase' | 'decrease'>('increase')
-  const [quantity, setQuantity] = useState(1)
-  const [reason, setReason] = useState('Stock count correction')
-  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
-  const product = products.find(item => item.id === productId)
-
-  useEffect(() => {
-    if (initialProductId) setProductId(initialProductId)
-  }, [initialProductId])
-
-  const submit = async () => {
-    if (!Number.isFinite(quantity) || quantity <= 0)
-      return setMessage({ tone: 'error', text: 'Quantity must be greater than zero.' })
-    const delta = direction === 'increase' ? quantity : -quantity
-    const input = { productId, quantityDelta: delta, reason }
-    try {
-      const result = await adjustStock(productId, delta, reason, operation.idFor(input))
-      if (!result.ok) return setMessage({ tone: 'error', text: result.error })
-      operation.reset()
-      setMessage({ tone: 'success', text: `Stock successfully adjusted by ${delta > 0 ? '+' : ''}${delta}.` })
-      setQuantity(1)
-    } catch (cause) {
-      setMessage({
-        tone: 'error',
-        text: cause instanceof Error ? cause.message : 'Adjustment could not be submitted.',
-      })
-    }
-  }
-  return (
-    <section className="card stock-adjustment-panel">
-      <div className="inventory-table-heading">
-        <div>
-          <h2>New Stock Adjustment</h2>
-          <p>Post a traceable correction to the selected product.</p>
-        </div>
-      </div>
-      <div className="stock-adjustment-form">
-        <label>
-          Product
-          <select disabled={busy} value={productId} onChange={event => setProductId(event.target.value)}>
-            {products.map(item => (
-              <option value={item.id} key={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="adjustment-current">
-          <span>Current Stock</span>
-          <strong>
-            {product?.stock ?? 0} {product?.unit ?? ''}
-          </strong>
-        </div>
-        <label>
-          Adjustment Type
-          <select
-            disabled={busy}
-            value={direction}
-            onChange={event => setDirection(event.target.value as 'increase' | 'decrease')}
-          >
-            <option value="increase">Increase Stock</option>
-            <option value="decrease">Decrease Stock</option>
-          </select>
-        </label>
-        <label>
-          Quantity
-          <input
-            disabled={busy}
-            type="number"
-            min="0.001"
-            step="0.001"
-            value={quantity}
-            onChange={event => setQuantity(Number(event.target.value))}
-          />
-        </label>
-        <label className="full">
-          Reason
-          <input
-            disabled={busy}
-            value={reason}
-            onChange={event => setReason(event.target.value)}
-            placeholder="Why is stock being adjusted?"
-          />
-        </label>
-        {message && <p className={`adjustment-message ${message.tone} full`}>{message.text}</p>}
-        <button
-          className="post-adjustment full"
-          disabled={busy || loading || Boolean(error) || !productId}
-          onClick={() => void submit()}
-          style={{ color: '#ffffff' }}
-        >
-          <Icon name="check" size={16} />
-          <span style={{ color: '#ffffff' }}>Post Adjustment</span>
-        </button>
-      </div>
-    </section>
   )
 }
 
@@ -932,166 +867,6 @@ function DeadStockView({
   )
 }
 
-function StockTransferView({ products }: { products: ProductRecord[] }) {
-  const { adjustStock, busy } = useRetailData()
-  const operation = useOperationIdentity('stock-transfer')
-  const [source, setSource] = useState('Main Warehouse / Godown')
-  const [destination, setDestination] = useState('Counter 1 (Billing Register)')
-  const [selectedProductId, setProductId] = useState(products[0]?.id || '')
-  const [quantity, setQuantity] = useState(1)
-  const [notes, setNotes] = useState('Internal replenishment')
-  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
-  const [transferHistory, setTransferHistory] = useState<
-    Array<{ id: string; date: string; product: string; qty: number; from: string; to: string; reason: string }>
-  >([])
-
-  const product = products.find(p => p.id === selectedProductId)
-
-  const handleTransfer = async () => {
-    if (!product) return
-    if (!quantity || quantity <= 0) {
-      setMessage({ tone: 'error', text: 'Enter a valid transfer quantity greater than 0.' })
-      return
-    }
-    if (quantity > product.stock) {
-      setMessage({ tone: 'error', text: `Cannot transfer more than available stock (${product.stock} ${product.unit}).` })
-      return
-    }
-
-    try {
-      const reason = `Stock Transfer from ${source} to ${destination}: ${notes}`
-      await adjustStock(product.id, -quantity, reason, operation.idFor({ product: product.id, quantity, reason }))
-      setTransferHistory(prev => [
-        {
-          id: `TRF-${Date.now()}`,
-          date: new Date().toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' }),
-          product: product.name,
-          qty: quantity,
-          from: source,
-          to: destination,
-          reason: notes,
-        },
-        ...prev,
-      ])
-      setMessage({ tone: 'success', text: `Successfully transferred ${quantity} ${product.unit} of "${product.name}" to ${destination}.` })
-      setQuantity(1)
-      operation.reset()
-    } catch (err) {
-      setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'Stock transfer failed.' })
-    }
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <section className="card stock-adjustment-panel">
-        <div className="inventory-table-heading">
-          <div>
-            <h2>Stock Transfer</h2>
-            <p>Transfer inventory between Godown, Warehouse, and Retail Counters.</p>
-          </div>
-        </div>
-        <div className="stock-adjustment-form">
-          <label>
-            Source Location
-            <select value={source} onChange={e => setSource(e.target.value)}>
-              <option value="Main Warehouse / Godown">Main Warehouse / Godown</option>
-              <option value="Counter 1 (Billing Register)">Counter 1 (Billing Register)</option>
-              <option value="Counter 2">Counter 2</option>
-              <option value="Back Storage">Back Storage</option>
-            </select>
-          </label>
-          <label>
-            Destination Location
-            <select value={destination} onChange={e => setDestination(e.target.value)}>
-              <option value="Counter 1 (Billing Register)">Counter 1 (Billing Register)</option>
-              <option value="Counter 2">Counter 2</option>
-              <option value="Main Warehouse / Godown">Main Warehouse / Godown</option>
-              <option value="Branch 2">Branch 2</option>
-            </select>
-          </label>
-          <label>
-            Product
-            <select value={selectedProductId} onChange={e => setProductId(e.target.value)}>
-              {products.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (Stock: {p.stock} {p.unit})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Transfer Quantity
-            <input
-              type="number"
-              min="1"
-              max={product?.stock || 9999}
-              value={quantity}
-              onChange={e => setQuantity(Number(e.target.value))}
-            />
-          </label>
-          <label className="full">
-            Transfer Reason / Reference
-            <input
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              placeholder="e.g. Counter replenishment, Shelf restock"
-            />
-          </label>
-          {message && <p className={`adjustment-message ${message.tone} full`}>{message.text}</p>}
-          <button
-            type="button"
-            className="post-adjustment full"
-            disabled={busy || !product}
-            onClick={() => void handleTransfer()}
-            style={{ color: '#ffffff' }}
-          >
-            <Icon name="check" size={16} />
-            <span style={{ color: '#ffffff' }}>{busy ? 'Transferring…' : 'Confirm Stock Transfer'}</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Recent Transfers Log */}
-      <section className="card inventory-table-card">
-        <div className="inventory-table-heading">
-          <h2>Recent Stock Transfers</h2>
-        </div>
-        <div className="inventory-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Product</th>
-                <th>Qty</th>
-                <th>From</th>
-                <th>To</th>
-                <th>Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transferHistory.map(tr => (
-                <tr key={tr.id}>
-                  <td>{tr.date}</td>
-                  <td><strong>{tr.product}</strong></td>
-                  <td><b>{tr.qty}</b></td>
-                  <td>{tr.from}</td>
-                  <td>{tr.to}</td>
-                  <td>{tr.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!transferHistory.length && (
-          <div className="inventory-empty" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
-            No stock transfers posted during this session.
-          </div>
-        )}
-      </section>
-    </div>
-  )
-}
-
 function InventoryQuickActions({
   onAdjustment,
   onNavigate,
@@ -1110,7 +885,6 @@ function InventoryQuickActions({
     ['receipt', 'Import Products'],
     ['download', 'Export Products'],
     ['receipt', 'Print Barcode'],
-    ['inventory', 'Stock Adjustment'],
     ['cart', 'New Purchase'],
   ]
   return (
@@ -1194,7 +968,7 @@ function InventoryScreen({ onNavigate }: { onNavigate?: (page: string) => void }
   const branchId = session!.branchId
   const { products, movements } = useRetailData()
   const [currentTime, setCurrentTime] = useState(() => new Date())
-  const [selectedProductId, setSelectedProductId] = useState<string | undefined>()
+  const [, setSelectedProductId] = useState<string | undefined>()
   const [showCategoryModal, setShowCategoryModal] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -1207,10 +981,8 @@ function InventoryScreen({ onNavigate }: { onNavigate?: (page: string) => void }
   const tabs = [
     ['Stock Overview', ''],
     ['Stock Movement', ''],
-    ['Stock Adjustments', ''],
     ['Low Stock', String(lowCount)],
     ['Expiry', ''],
-    ['Stock Transfer', ''],
   ]
   const visibleProducts = tab === 'Low Stock' ? products.filter(product => product.stock <= product.minimumStock) : products
 
@@ -1290,14 +1062,10 @@ function InventoryScreen({ onNavigate }: { onNavigate?: (page: string) => void }
         <div className="inventory-main">
           {tab === 'Stock Movement' ? (
             <StockMovementTable movements={movements} />
-          ) : tab === 'Stock Adjustments' ? (
-            <StockAdjustmentPanel initialProductId={selectedProductId} />
           ) : tab === 'Expiry' ? (
             <ExpiryView products={products} onStockAdjustment={handleStockAdjustment} />
           ) : tab === 'Dead Stock' ? (
             <DeadStockView products={products} onStockAdjustment={handleStockAdjustment} />
-          ) : tab === 'Stock Transfer' ? (
-            <StockTransferView products={products} />
           ) : (
             <>
               <InventoryStats products={products} movements={movements} />

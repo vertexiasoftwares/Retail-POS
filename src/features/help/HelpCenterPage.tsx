@@ -324,7 +324,7 @@ export default function HelpCenterPage(props: PageProps) {
         {/* Main Grid: Shortcuts + Quick Fixes */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 20 }}>
           {/* Keyboard Shortcuts Table */}
-          <section style={cardStyle}>
+          <section className="soft-panel" style={cardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
               <Icon name="bolt" size={20} className="text-violet-700" />
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>{t.shortcutsTitle}</h2>
@@ -371,7 +371,7 @@ export default function HelpCenterPage(props: PageProps) {
           </section>
 
           {/* Good Habits Card */}
-          <section style={cardStyle}>
+          <section className="soft-panel" style={cardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
               <Icon name="shieldCheck" size={20} className="text-emerald-700" />
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>{t.goodHabitsTitle}</h2>
@@ -404,7 +404,7 @@ export default function HelpCenterPage(props: PageProps) {
         </div>
 
         {/* Quick Fixes Section */}
-        <section style={cardStyle}>
+        <section className="soft-panel" style={cardStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
             <Icon name="info" size={20} className="text-indigo-700" />
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>{t.quickFixesTitle}</h2>
@@ -432,7 +432,7 @@ export default function HelpCenterPage(props: PageProps) {
         {/* Bottom Row: Technical Support Info (Copy) + Report a Problem */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 20 }}>
           {/* Support Info Card */}
-          <section style={cardStyle}>
+          <section className="soft-panel" style={cardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>{t.supportInfoTitle}</h2>
@@ -508,7 +508,7 @@ export default function HelpCenterPage(props: PageProps) {
           </section>
 
           {/* Report a Problem Form */}
-          <section style={cardStyle}>
+          <section className="soft-panel" style={cardStyle}>
             <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: '#0f172a' }}>{t.reportTitle}</h2>
             <p style={{ margin: '0 0 14px', fontSize: 14, color: '#475569' }}>{t.reportSubtitle}</p>
 
