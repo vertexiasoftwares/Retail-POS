@@ -33,15 +33,37 @@ function Categories({
   )
 }
 
-function Catalog({ products, onAdd }: { products: PosProduct[]; onAdd: (product: PosProduct) => void }) {
+function Catalog({
+  products,
+  selectedIndex,
+  onAdd,
+}: {
+  products: PosProduct[]
+  selectedIndex: number
+  onAdd: (product: PosProduct) => void
+}) {
   return (
     <div className="pos-catalog">
       <div className="product-grid">
-        {products.map(product => {
+        {products.map((product, idx) => {
           const out = product.quantityMilli <= 0
           const low = product.quantityMilli <= product.minimumStockMilli
+          const isKeyboardSelected = idx === selectedIndex
           return (
-            <article className={`pos-product-card ${out ? 'out-of-stock' : ''}`} key={product.id}>
+            <article
+              className={`pos-product-card ${out ? 'out-of-stock' : ''} ${isKeyboardSelected ? 'keyboard-selected' : ''}`}
+              key={product.id}
+              role="button"
+              tabIndex={out ? -1 : 0}
+              aria-disabled={out}
+              onClick={() => { if (!out) onAdd(product) }}
+              onKeyDown={e => {
+                if (!out && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  onAdd(product)
+                }
+              }}
+            >
               <div className="pos-product-picture">
                 <PosProductVisual kind={product.kind} category={product.category} name={product.name} />
               </div>
@@ -52,10 +74,14 @@ function Catalog({ products, onAdd }: { products: PosProduct[]; onAdd: (product:
                 {out ? 'Out of stock' : `Stock: ${stock(product.quantityMilli)} ${product.unit}`}
               </div>
               <button
+                type="button"
                 disabled={out}
                 className="add-product"
                 aria-label={`Add ${product.name}`}
-                onClick={() => onAdd(product)}
+                onClick={e => {
+                  e.stopPropagation()
+                  onAdd(product)
+                }}
               >
                 <Icon name="plus" size={18} />
               </button>
@@ -133,6 +159,7 @@ function SalePanel({
   onOpenShift: () => void
 }) {
   const cashInputRef = useRef<HTMLInputElement>(null)
+  const customerNameRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (
@@ -144,14 +171,23 @@ function SalePanel({
   }, [pos.error, pos.paymentMethod])
 
   useEffect(() => {
-    const keyboard = (event: KeyboardEvent) => {
-      if (event.key === 'F5') {
-        event.preventDefault()
-        pos.openBillPreview()
-      }
+    const focusCash = () => {
+      pos.setPaymentMethod('Cash')
+      window.setTimeout(() => {
+        cashInputRef.current?.focus()
+        cashInputRef.current?.select()
+      }, 20)
     }
-    window.addEventListener('keydown', keyboard)
-    return () => window.removeEventListener('keydown', keyboard)
+    const focusCustomer = () => {
+      customerNameRef.current?.focus()
+      customerNameRef.current?.select()
+    }
+    window.addEventListener('vertexia:pos-focus-cash', focusCash)
+    window.addEventListener('vertexia:pos-focus-customer', focusCustomer)
+    return () => {
+      window.removeEventListener('vertexia:pos-focus-cash', focusCash)
+      window.removeEventListener('vertexia:pos-focus-customer', focusCustomer)
+    }
   }, [pos])
 
   const savedCustomers = useMemo(
@@ -341,8 +377,9 @@ function SalePanel({
         </div>
         <div className="pos-quick-cust-form pos-quick-cust-two">
           <input
+            ref={customerNameRef}
             type="text"
-            placeholder="Customer Name (optional)"
+            placeholder="Customer Name (F4)"
             value={pos.draftCustomerName}
             maxLength={100}
             onChange={e => pos.updateCustomerName(e.target.value)}
@@ -459,6 +496,7 @@ export function PosWorkspace({
   onOpenShift: () => void
 }) {
   const [category, setCategory] = useState('All')
+  const [selectedProductIndex, setSelectedProductIndex] = useState(-1)
   const products = useMemo(
     () =>
       (pos.data?.products ?? []).filter(
@@ -469,6 +507,38 @@ export function PosWorkspace({
       ),
     [pos.data, category, search]
   )
+
+  useEffect(() => {
+    setSelectedProductIndex(products.length > 0 && search.trim() ? 0 : -1)
+  }, [products.length, search, category])
+
+  useEffect(() => {
+    const onGridKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || pos.billPreview) return
+      const active = document.activeElement as HTMLElement | null
+      const tag = active?.tagName?.toLowerCase()
+      const isSearchInput = active?.getAttribute('aria-label') === 'Scan barcode or search product'
+      if ((tag === 'input' || tag === 'textarea' || tag === 'select') && !isSearchInput) return
+      if (!products.length) return
+
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        event.preventDefault()
+        setSelectedProductIndex(prev => (prev < 0 ? 0 : Math.min(products.length - 1, prev + 1)))
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setSelectedProductIndex(prev => (prev <= 0 ? 0 : prev - 1))
+      } else if (event.key === 'Enter' && !isSearchInput && selectedProductIndex >= 0) {
+        const picked = products[selectedProductIndex]
+        if (picked && picked.quantityMilli > 0) {
+          event.preventDefault()
+          pos.addProduct(picked)
+        }
+      }
+    }
+    window.addEventListener('keydown', onGridKey)
+    return () => window.removeEventListener('keydown', onGridKey)
+  }, [products, selectedProductIndex, pos])
+
   const columns = Math.min(9, Math.max(1, (pos.data?.categories.length ?? 0) + 1))
   return (
     <motion.main className="pos-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
@@ -476,8 +546,32 @@ export function PosWorkspace({
         <div style={{ '--pos-category-count': columns } as CSSProperties}>
           <Categories categories={pos.data?.categories ?? []} selected={category} onSelect={setCategory} />
         </div>
-        <Catalog products={products} onAdd={pos.addProduct} />
+        <Catalog products={products} selectedIndex={selectedProductIndex} onAdd={pos.addProduct} />
         <BottomActions pos={pos} onCustom={onCustom} onHeld={onHeld} onDiscount={onDiscount} />
+        <div
+          style={{
+            padding: '6px 12px',
+            fontSize: '11px',
+            color: '#64748b',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '10px',
+            borderTop: '1px solid #e2e8f0',
+            background: '#f8fafc',
+          }}
+        >
+          <span><strong>F2</strong> Search</span>
+          <span><strong>Arrows+Enter</strong> Add</span>
+          <span><strong>F4</strong> Customer</span>
+          <span><strong>F5/F10</strong> Bill</span>
+          <span><strong>F6</strong> Held</span>
+          <span><strong>F7</strong> Hold</span>
+          <span><strong>F8</strong> Discount</span>
+          <span><strong>F9</strong> Cash</span>
+          <span><strong>Alt+1..5</strong> Payment</span>
+          <span><strong>Alt+±</strong> Qty</span>
+          <span><strong>F3</strong> Clear</span>
+        </div>
       </section>
       <SalePanel pos={pos} onHeld={onHeld} onOpenShift={onOpenShift} />
     </motion.main>

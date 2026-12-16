@@ -369,19 +369,28 @@ function StockMovementTable({ movements }: { movements: InventoryMovementRecord[
       </div>
       {!movements.length && <div className="inventory-empty">No stock movements recorded yet.</div>}
       {movements.length > 0 && (
-        <div className="inventory-pagination">
+        <div className="catalog-pagination inventory-pagination">
           <span>
             Showing {startIdx + 1} to {Math.min(startIdx + pagedMovements.length, movements.length)} of {movements.length} movements
           </span>
           <div>
-            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>
-              Previous
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
+              ‹
             </button>
-            <button type="button" className="active">
-              {safePage} / {pageCount}
-            </button>
-            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))}>
-              Next
+            {Array.from({ length: pageCount }, (_, i) => i + 1)
+              .slice(Math.max(0, safePage - 3), Math.max(5, safePage + 2))
+              .map(num => (
+                <button
+                  key={num}
+                  type="button"
+                  className={safePage === num ? 'active' : ''}
+                  onClick={() => setPage(num)}
+                >
+                  {num}
+                </button>
+              ))}
+            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))} aria-label="Next page">
+              ›
             </button>
           </div>
         </div>

@@ -1045,13 +1045,39 @@ export default function CustomersPage(props: PageProps) {
         {/* Modal: Edit Customer */}
         {showEditModal && customer && (
           <div className="medkit-modal-backdrop" onClick={() => setShowEditModal(false)}>
-            <div className="medkit-modal" onClick={e => e.stopPropagation()}>
-              <div className="medkit-modal-header">
-                <h2>Edit Customer</h2>
+            <div className="medkit-modal" style={{ maxWidth: 480, overflow: 'hidden', borderRadius: 16 }} onClick={e => e.stopPropagation()}>
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #5e0cf3 0%, #7c3aed 100%)',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  color: '#ffffff',
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#ffffff' }}>Edit Customer</h2>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+                    Update customer profile and account status
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="text-slate-400 hover:text-slate-700 text-lg leading-none"
+                  aria-label="Close Edit Customer"
+                  style={{
+                    background: 'rgba(255,255,255,0.18)',
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    color: '#ffffff',
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
                 >
                   ✕
                 </button>
@@ -1078,36 +1104,52 @@ export default function CustomersPage(props: PageProps) {
                   })
                 }}
               >
-                <div className="medkit-modal-body">
-                  <div className="medkit-form-group">
+                <div className="medkit-modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div className="medkit-form-group" style={{ marginBottom: 0 }}>
                     <label>Customer Name *</label>
                     <input
                       required
                       maxLength={120}
                       value={editName}
                       onChange={e => setEditName(e.target.value)}
+                      placeholder="Enter full name"
                     />
                   </div>
-                  <div className="medkit-form-group">
+                  <div className="medkit-form-group" style={{ marginBottom: 0 }}>
                     <label>Phone Number</label>
                     <input
                       maxLength={40}
                       value={editPhone}
                       onChange={e => setEditPhone(e.target.value)}
+                      placeholder="0300-0000000"
                     />
                   </div>
-                  <div className="medkit-form-group">
-                    <label className="flex items-center gap-2 cursor-pointer mt-2">
-                      <input
-                        type="checkbox"
-                        checked={editActive}
-                        onChange={e => setEditActive(e.target.checked)}
-                      />
-                      <span>Active Customer</span>
-                    </label>
-                  </div>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      border: '1px solid #e2e8f0',
+                      background: '#f8fafc',
+                      cursor: 'pointer',
+                      marginTop: 2,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: '#0f172a' }}>Active Customer</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>Allow billing and credit collection for this customer</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={editActive}
+                      onChange={e => setEditActive(e.target.checked)}
+                      style={{ width: 18, height: 18, accentColor: '#5e0cf3', margin: 0, cursor: 'pointer' }}
+                    />
+                  </label>
                 </div>
-                <div className="medkit-modal-footer">
+                <div className="medkit-modal-footer" style={{ padding: '14px 20px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
                   <button
                     type="button"
                     onClick={() => setShowEditModal(false)}
@@ -1127,13 +1169,39 @@ export default function CustomersPage(props: PageProps) {
         {/* Modal: Receive Payment */}
         {showCollectModal && customer && (
           <div className="medkit-modal-backdrop" onClick={() => setShowCollectModal(false)}>
-            <div className="medkit-modal" onClick={e => e.stopPropagation()}>
-              <div className="medkit-modal-header">
-                <h2>Receive Udhaar Payment</h2>
+            <div className="medkit-modal" style={{ maxWidth: 480, overflow: 'hidden', borderRadius: 16 }} onClick={e => e.stopPropagation()}>
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #5e0cf3 0%, #7c3aed 100%)',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  color: '#ffffff',
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#ffffff' }}>Collect Payment</h2>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+                    Record customer Udhaar / credit recovery
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowCollectModal(false)}
-                  className="text-slate-400 hover:text-slate-700 text-lg leading-none"
+                  aria-label="Close Collect Payment"
+                  style={{
+                    background: 'rgba(255,255,255,0.18)',
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    color: '#ffffff',
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
                 >
                   ✕
                 </button>
@@ -1163,13 +1231,51 @@ export default function CustomersPage(props: PageProps) {
                   })
                 }}
               >
-                <div className="medkit-modal-body">
-                  <div className="mb-4 p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
-                    Receiving payment for <strong className="text-slate-900">{customer.name}</strong>. Current outstanding debt:{' '}
-                    <strong className="text-rose-600">{money(customer.balancePaisa)}</strong>.
+                <div className="medkit-modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 14px',
+                      background: '#f6f1fe',
+                      border: '1px solid #e9d5ff',
+                      borderRadius: 12,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: '#6b21a8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Customer</div>
+                      <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0f172a' }}>{customer.name}</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: '#6b21a8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Outstanding Due</div>
+                      <div style={{ fontSize: 15, fontWeight: 800, color: customer.balancePaisa > 0 ? '#dc2626' : '#16a34a' }}>
+                        {money(customer.balancePaisa)}
+                      </div>
+                    </div>
                   </div>
-                  <div className="medkit-form-group">
-                    <label>Amount (Rs) *</label>
+                  <div className="medkit-form-group" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <label style={{ margin: 0 }}>Amount (Rs) *</label>
+                      {customer.balancePaisa > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAmount((customer.balancePaisa / 100).toFixed(2))}
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: '#5e0cf3',
+                            background: '#f3e8ff',
+                            border: '1px solid #ddd6fe',
+                            borderRadius: 6,
+                            padding: '2px 8px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Fill Full Due
+                        </button>
+                      )}
+                    </div>
                     <input
                       required
                       inputMode="decimal"
@@ -1178,7 +1284,7 @@ export default function CustomersPage(props: PageProps) {
                       placeholder="0.00"
                     />
                   </div>
-                  <div className="medkit-form-group">
+                  <div className="medkit-form-group" style={{ marginBottom: 0 }}>
                     <label>Payment Method</label>
                     <select
                       value={method}
@@ -1191,7 +1297,7 @@ export default function CustomersPage(props: PageProps) {
                       ))}
                     </select>
                   </div>
-                  <div className="medkit-form-group">
+                  <div className="medkit-form-group" style={{ marginBottom: 0 }}>
                     <label>Transaction Reference {method === 'Cash' ? '(optional)' : '(required)'}</label>
                     <input
                       required={method !== 'Cash'}
@@ -1202,7 +1308,7 @@ export default function CustomersPage(props: PageProps) {
                     />
                   </div>
                 </div>
-                <div className="medkit-modal-footer">
+                <div className="medkit-modal-footer" style={{ padding: '14px 20px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
                   <button
                     type="button"
                     onClick={() => setShowCollectModal(false)}

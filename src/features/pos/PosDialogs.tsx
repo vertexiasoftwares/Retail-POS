@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useEscapeKey } from '../../shared/hooks/useEscapeKey'
 import { Icon } from '../../shared/ui/Icon'
 import { getPosSettings, savePosSettings, usePosSettings, useSystemLogo, type ReceiptPaperWidth } from '../../shared/settings/posSettings'
@@ -324,6 +324,49 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
   const systemLogo = useSystemLogo()
   const preview = pos.billPreview
   useEscapeKey(() => pos.closeBillPreview(), Boolean(preview))
+
+  const handlePrintPreview = () => {
+    if (!preview) return
+    void printThermalReceipt({
+      type: 'Sale',
+      manual: true,
+      receipt: {
+        storeName: pos.data?.businessName,
+        branchName: pos.data?.branchName,
+        invoiceNumber: 'PREVIEW',
+        date: new Date(preview.createdAt).toLocaleString('en-PK'),
+        cashierName: pos.data?.userName,
+        customerName: preview.customerName || 'Walk-in Customer',
+        customerPhone: preview.customerPhone || undefined,
+        items: preview.lines.map(line => ({
+          name: line.name,
+          quantity: line.quantityMilli / 1000,
+          unitPriceRupees: line.unitPricePaisa / 100,
+          discountRupees: line.discountPaisa / 100,
+          lineTotalRupees: line.lineTotalPaisa / 100,
+        })),
+        subtotalRupees: preview.subtotalPaisa / 100,
+        discountRupees: preview.discountPaisa / 100,
+        totalRupees: preview.totalPaisa / 100,
+        cashReceivedRupees: preview.cashReceivedPaisa / 100,
+        changeRupees: preview.changePaisa / 100,
+        paymentMethod: preview.paymentMethod,
+      },
+    })
+  }
+
+  useEffect(() => {
+    if (!preview) return
+    const onPrintKey = (event: KeyboardEvent) => {
+      if (event.key === 'F12') {
+        event.preventDefault()
+        handlePrintPreview()
+      }
+    }
+    window.addEventListener('keydown', onPrintKey)
+    return () => window.removeEventListener('keydown', onPrintKey)
+  })
+
   if (!preview) return null
 
   const addressLine = [settings.businessAddress, settings.businessCity].filter(Boolean).join(', ')
@@ -496,7 +539,7 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
             }}
             className="receipt-print-btn"
           >
-            <Icon name="receipt" size={16} /> Print
+            <Icon name="receipt" size={16} /> Print (F12)
           </button>
           <button
             type="button"
@@ -504,7 +547,7 @@ export function ReceiptDialog({ pos }: { pos: PosController }) {
             className="primary complete-confirm"
             onClick={() => void pos.confirmCompleteSale()}
           >
-            <Icon name="check" size={16} /> {pos.busy ? 'Saving…' : 'Complete Bill'}
+            <Icon name="check" size={16} /> {pos.busy ? 'Saving…' : 'Complete Bill (F10)'}
           </button>
         </footer>
       </section>

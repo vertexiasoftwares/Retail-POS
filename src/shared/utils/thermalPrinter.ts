@@ -131,6 +131,79 @@ export function buildThermalReceiptLines({
   return [...header, ...itemLines, ...summary]
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function printHtmlViaIframe(content: string, paperSize: '58mm' | '80mm', logoDataUrl: string): Promise<void> {
+  return new Promise(resolve => {
+    const pageWidth = paperSize === '80mm' ? '80mm' : '58mm'
+    const safeLogo = /^data:image\/(?:png|jpe?g|webp);base64,/i.test(logoDataUrl) ? logoDataUrl : ''
+    const logoMarkup = safeLogo
+      ? `<img class="receipt-logo" src="${safeLogo}" alt="Store logo" />`
+      : ''
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Receipt</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #ffffff; color: #000000; }
+    body { width: ${pageWidth}; padding: 10px; font-family: 'Courier New', Courier, monospace; font-size: ${paperSize === '58mm' ? '11.5px' : '12.5px'}; line-height: 1.45; }
+    .receipt-logo { display: block; max-width: 100%; max-height: 64px; object-fit: contain; margin: 0 auto 8px; }
+    pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: inherit; line-height: inherit; }
+    @page { size: ${pageWidth} auto; margin: 0; }
+  </style>
+</head>
+<body>
+  ${logoMarkup}
+  <pre>${escapeHtml(content)}</pre>
+</body>
+</html>`
+
+    const iframe = document.createElement('iframe')
+    iframe.setAttribute('aria-hidden', 'true')
+    iframe.style.position = 'fixed'
+    iframe.style.right = '0'
+    iframe.style.bottom = '0'
+    iframe.style.width = '0'
+    iframe.style.height = '0'
+    iframe.style.border = '0'
+    document.body.appendChild(iframe)
+
+    const cleanup = () => {
+      window.setTimeout(() => {
+        iframe.remove()
+      }, 1000)
+      resolve()
+    }
+
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document
+    if (!frameDoc || !iframe.contentWindow) {
+      cleanup()
+      return
+    }
+
+    frameDoc.open()
+    frameDoc.write(html)
+    frameDoc.close()
+
+    window.setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus()
+        iframe.contentWindow?.print()
+      } finally {
+        cleanup()
+      }
+    }, 120)
+  })
+}
+
 export async function printThermalReceipt({
   receipt,
   settings,
@@ -187,8 +260,8 @@ export async function printThermalReceipt({
     }
   }
 
-  if (typeof window !== 'undefined' && typeof window.print === 'function') {
-    window.print()
+  if (typeof document !== 'undefined') {
+    await printHtmlViaIframe(content, merged.receiptPaperWidth, logoDataUrl)
     return { status: 'printed', preview: content }
   }
 
