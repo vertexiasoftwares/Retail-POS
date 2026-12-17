@@ -337,14 +337,15 @@ select,
 }
 .catalog-pagination select,
 .inventory-pagination select,
+.inventory-filters select,
 .medkit-pagination select,
 .purchase-pagination select,
 .customer-pagination select {
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 32px 0 10px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 32px 0 12px !important;
   font-size: 12.5px !important;
-  line-height: 30px !important;
+  line-height: 32px !important;
   border-radius: 8px !important;
   background-position: right 9px center !important;
   background-size: 14px !important;

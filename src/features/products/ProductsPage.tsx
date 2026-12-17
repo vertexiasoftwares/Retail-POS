@@ -66,9 +66,9 @@ function ProductsToolbar({
             ) : (
               <PosProductVisual category={name} name={name} size={22} />
             )}
-            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
               <strong>{name === 'all' ? 'All Products' : name}</strong>
-              {name === 'all' && <small>◊ &nbsp;{controller.total}</small>}
+              {name === 'all' && <small>{controller.total} items</small>}
             </span>
           </button>
         ))}
